@@ -20,6 +20,7 @@ android/keystore/
 /handoff/*
 !/handoff/.gitkeep
 !/handoff/README.md
+!/handoff/TSUYU-v1.0.apk
 
 # Scratch assets and parser/test environments
 .scratch/
