@@ -935,7 +935,7 @@ public final class MainActivity extends AppCompatActivity {
         about.setPadding(Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14));
         about.setBackground(Ui.shape(Ui.SURFACE, 10, this));
         body.addView(about);
-        TextView version = Ui.text(this, "Версия " + BuildConfig.VERSION_NAME + " · package ru.kwmwslsls.tsuyu", 10, Ui.MUTED, false);
+        TextView version = Ui.text(this, "Версия " + BuildConfig.VERSION_NAME + " · package " + getPackageName(), 10, Ui.MUTED, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 6));
         body.addView(version);

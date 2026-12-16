@@ -16,7 +16,7 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId 'ru.kwmwslsls.tsuyu'
+        applicationId 'ru.kwmwslsls.tsuyu.v2'
         minSdk 24
         targetSdk 36
         versionCode appVersionCode
@@ -29,6 +29,13 @@ android {
     }
 
     signingConfigs {
+        fixedDebug {
+            storeFile rootProject.file('debug-signing/tsuyu-debug.p12')
+            storeType 'PKCS12'
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
         release {
             if (hasReleaseSigning) {
                 storeFile file(releaseKeyPath)
@@ -36,22 +43,26 @@ android {
                 storePassword releaseStorePassword
                 keyAlias releaseAlias
                 keyPassword releaseKeyPassword
+            } else {
+                storeFile rootProject.file('debug-signing/tsuyu-debug.p12')
+                storeType 'PKCS12'
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
             }
         }
     }
 
     buildTypes {
         debug {
-            applicationIdSuffix '.debug'
+            signingConfig signingConfigs.fixedDebug
             versionNameSuffix '-debug'
         }
         release {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (hasReleaseSigning) {
-                signingConfig signingConfigs.release
-            }
+            signingConfig signingConfigs.release
         }
     }
 

@@ -17,7 +17,7 @@ cd ..
 node scripts/test_stream_sniffer.js
 ```
 
-Debug-вариант получает application ID suffix `.debug`; release использует постоянный package `ru.kwmwslsls.tsuyu`. Минимальная поддерживаемая версия Android — 7.0 (API 24), целевая — API 36.
+Новый установочный package: `ru.kwmwslsls.tsuyu.v2` (отдельно от старой 1.1). Debug и release используют один постоянный публичный Android debug key. Минимальная поддерживаемая версия Android — 7.0 (API 24), целевая — API 36.
 
 ## Интерфейс и библиотеки
 
@@ -57,4 +57,4 @@ Embed/iframe ссылки открываются в WebView. При наличи
 
 ## GitHub Actions
 
-`.github/workflows/android.yml` проверяет версионирование и собирает minified release APK. CI артефакт намеренно unsigned: приватный локальный ключ не загружается в GitHub и не используется Actions. Для пользовательского подписанного APK запускайте `scripts/build-release.sh` на машине с JDK и Android SDK.
+`.github/workflows/android.yml` собирает minified release APK, подписывает его постоянным публичным debug-ключом, проверяет подпись и package, а затем публикует прямой APK в GitHub Releases при `[release-apk]` или ручном запуске. Для 1.2 это отдельный package `ru.kwmwslsls.tsuyu.v2`; прежняя 1.1 не обновляется поверх.

@@ -12,13 +12,18 @@ on:
         required: false
         type: string
       transfer_apk:
-        description: Emit the unsigned APK in check annotations so the sandbox can package a locally signed handoff.
+        description: Emit the signed APK in check annotations for optional transfer.
         required: false
         type: boolean
         default: false
+      publish_release:
+        description: Publish the signed APK as a GitHub Release asset.
+        required: false
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-${{ github.ref }}
@@ -122,12 +127,25 @@ jobs:
           fi
           exit "$result"
 
+      - name: Verify fixed debug signature and install package
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/tsuyu-signature.txt"
+          tr -d ':' < "$RUNNER_TEMP/tsuyu-signature.txt" | tr '[:upper:]' '[:lower:]' | grep -F "4b800a80d306c1c9fd75aa22c3a8f730a692335ca05563e122ba4ebbd8cae16a"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/tsuyu-badging.txt"
+          grep -F "package: name='ru.kwmwslsls.tsuyu.v2' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" "$RUNNER_TEMP/tsuyu-badging.txt"
+
       - name: Check release APK size
         id: apk-size
         shell: bash
         run: |
           set -euo pipefail
-          apk='android/app/build/outputs/apk/release/app-release-unsigned.apk'
+          apk='android/app/build/outputs/apk/release/app-release.apk'
           if [[ ! -f "$apk" ]]; then
             echo "Expected APK not found: $apk" >&2
             find android/app/build/outputs/apk -type f -maxdepth 4 -print || true
@@ -156,12 +174,37 @@ jobs:
       - name: Upload minified release build
         uses: actions/upload-artifact@v7
         with:
-          name: tsuyu-release-${{ steps.version.outputs.version }}-unsigned
+          name: tsuyu-release-${{ steps.version.outputs.version }}-signed
           path: |
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish signed APK to GitHub Releases
+        if: >-
+          steps.apk-size.outputs.over_limit == 'false' && (
+            github.ref_type == 'tag' ||
+            (github.event_name == 'workflow_dispatch' && inputs.publish_release) ||
+            (github.event_name == 'push' && contains(github.event.head_commit.message, '[release-apk]'))
+          )
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION_NAME"
+          apk="$RUNNER_TEMP/TSUYU-v$VERSION_NAME.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$apk" --clobber
+          else
+            gh release create "$tag" "$apk" --target "$GITHUB_SHA" \
+              --title "TSUYU $VERSION_NAME" \
+              --notes "Signed APK with the fixed public Android debug key. Install package: ru.kwmwslsls.tsuyu.v2. This is separate from TSUYU 1.1."
+          fi
+          echo "APK: https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag/TSUYU-v$VERSION_NAME.apk" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Enforce APK size target
         if: steps.apk-size.outputs.over_limit == 'true'
@@ -181,10 +224,10 @@ jobs:
       matrix:
         group: ${{ fromJSON(needs.build.outputs.transfer_groups) }}
     steps:
-      - name: Download unsigned APK artifact
+      - name: Download signed APK artifact
         uses: actions/download-artifact@v8
         with:
-          name: tsuyu-release-${{ needs.build.outputs.version_name }}-unsigned
+          name: tsuyu-release-${{ needs.build.outputs.version_name }}-signed
           path: .transfer
 
       - name: Emit APK transfer annotations
@@ -197,7 +240,7 @@ jobs:
           import os
           from pathlib import Path
 
-          candidates = list(Path('.transfer').rglob('app-release-unsigned.apk'))
+          candidates = list(Path('.transfer').rglob('app-release.apk'))
           if len(candidates) != 1:
               raise SystemExit(f'Expected one APK in downloaded artifact, found {len(candidates)}')
           apk = candidates[0]
@@ -209,7 +252,7 @@ jobs:
           first = group * chunks_per_group
           selected = list(range(first, min(first + chunks_per_group, (len(encoded) + chunk_size - 1) // chunk_size)))
           if group == 0:
-              print(f'::notice title=APK_TRANSFER_META::name=app-release-unsigned.apk;bytes={len(data)};sha256={hashlib.sha256(data).hexdigest()}')
+              print(f'::notice title=APK_TRANSFER_META::name=app-release.apk;bytes={len(data)};sha256={hashlib.sha256(data).hexdigest()}')
           for index in selected:
               start = index * chunk_size
               print(f'::notice title=APK_TRANSFER_{index:04d}::{encoded[start:start + chunk_size]}')
