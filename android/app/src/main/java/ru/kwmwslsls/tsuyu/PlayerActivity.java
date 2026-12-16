@@ -664,10 +664,11 @@ public final class PlayerActivity extends Activity {
         ViewGroup.LayoutParams lp = playerSurface.getLayoutParams();
         lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
         playerSurface.setLayoutParams(lp);
-        fullscreenExitButton = Ui.button(this, "×", false);
-        fullscreenExitButton.setTextSize(22);
-        fullscreenExitButton.setPadding(0, 0, 0, 0);
-        fullscreenExitButton.setBackground(Ui.shape(0xAA101318, 20, this));
+        TextView exitButton = Ui.button(this, "×", false);
+        fullscreenExitButton = exitButton;
+        exitButton.setTextSize(22);
+        exitButton.setPadding(0, 0, 0, 0);
+        exitButton.setBackground(Ui.shape(0xAA101318, 20, this));
         FrameLayout.LayoutParams exitLp = new FrameLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42), Gravity.TOP | Gravity.START);
         exitLp.setMargins(Ui.dp(this, 12), Ui.dp(this, 12), 0, 0);
         playerSurface.addView(fullscreenExitButton, exitLp);

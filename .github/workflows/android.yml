@@ -90,7 +90,7 @@ jobs:
               tail -n 220 ../gradle-build.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            matches="$(grep -E '(^FAILURE:|^What went wrong:|^> |^e: |error:|Exception|cannot find symbol|Could not resolve|was not found|No such property)' ../gradle-build.log | tail -n 25 || true)"
+            matches="$(grep -E '(^FAILURE:|^What went wrong:|^> |^e: |error:|Exception|cannot find symbol|Could not resolve|was not found|No such property|symbol:|location:|required:|found:)' ../gradle-build.log | tail -n 40 || true)"
             if [[ -n "$matches" ]]; then
               while IFS= read -r line; do
                 safe="${line//'%'/'%25'}"
