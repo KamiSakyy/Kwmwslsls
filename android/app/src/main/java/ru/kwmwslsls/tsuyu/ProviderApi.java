@@ -28,7 +28,7 @@ public final class ProviderApi {
     private static final String[] KINOBOX = {"https://playcdnfb.top", "https://fbphdplay.top"};
     private static final String COLLAPS_TOKEN = "3463323530663761633061386338613635386337383931383662396135386135";
     private static final String ALLOHA_TOKEN = "303439343161396133636133616331366532623433323733343762626331";
-    private static final ExecutorService IO = Executors.newFixedThreadPool(6);
+    private static final ExecutorService IO = Executors.newFixedThreadPool(12);
     private ProviderApi() { }
 
     public static List<Title> catalog(Context context, String category, String query, String sort, String genre) {

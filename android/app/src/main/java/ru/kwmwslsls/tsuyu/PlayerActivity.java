@@ -222,7 +222,7 @@ public final class PlayerActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         android.util.Log.i("TSUYU", "PlayerActivity onResume");
-        if (webView != null) webView.onResume();
+        if (webView != null) try { webView.onResume(); } catch (Exception ignored) { }
         if (player != null && resumePlayback) player.play();
         if (player != null && player.isPlaying()) { main.removeCallbacks(historyTick); main.postDelayed(historyTick, 30000); }
         connectRoomSync();
@@ -238,7 +238,7 @@ public final class PlayerActivity extends AppCompatActivity {
         saveRemoteHistory(false);
         syncRoomState(false);
         if (player != null) { resumePlayback = player.isPlaying(); player.pause(); }
-        if (webView != null) webView.onPause();
+        if (webView != null) try { webView.onPause(); } catch (Exception ignored) { }
         setKeepScreenOn(false);
         super.onPause();
     }

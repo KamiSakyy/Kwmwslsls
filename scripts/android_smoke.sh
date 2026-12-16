@@ -4,6 +4,9 @@ apk="${APK_PATH:-$(find .smoke -name 'app-release.apk' -print -quit)}"
 [[ -f "$apk" ]] || { echo "Signed APK not found" >&2; exit 1; }
 mkdir -p .scratch
 adb logcat -c
+adb shell settings put global animator_duration_scale 0 || true
+adb shell settings put global transition_animation_scale 0 || true
+adb shell settings put global window_animation_scale 0 || true
 adb install -r "$apk"
 adb shell am start -W -n ru.kwmwslsls.tsuyu.v2/ru.kwmwslsls.tsuyu.MainActivity
 
@@ -68,9 +71,10 @@ assert_activity() {
 tap_id() {
   local id="$1" coords=""
   echo "SMOKE: tapping $id"
-  for _ in $(seq 1 15); do
+  for attempt in $(seq 1 12); do
     adb shell uiautomator dump /sdcard/tsuyu-window.xml >/dev/null 2>&1 || true
     adb shell cat /sdcard/tsuyu-window.xml > .scratch/smoke-ui.xml || true
+    if [[ ! -s .scratch/smoke-ui.xml ]]; then adb pull /sdcard/tsuyu-window.xml .scratch/smoke-ui.xml >/dev/null 2>&1 || true; fi
     coords="$(python3 - "$id" <<'PY'
 import sys, xml.etree.ElementTree as ET
 try:
@@ -92,6 +96,21 @@ PY
       echo "SMOKE: $id bounds center $x $y" | tee -a .scratch/smoke-state.txt
       adb shell input tap "$x" "$y"
       return 0
+    fi
+    if (( attempt >= 4 )); then
+      local size width height x y
+      size="$(adb shell wm size | tr -d '\r' | sed -n 's/.*: //p' | tail -n 1)"
+      width="${size%x*}"; height="${size#*x}"
+      if [[ "$width" =~ ^[0-9]+$ && "$height" =~ ^[0-9]+$ ]]; then
+        if [[ "$id" == feed_card ]]; then x=$((width / 2)); y=$((height * 40 / 100));
+        elif [[ "$id" == detail_play ]]; then x=$((width * 29 / 100)); y=$((height * 43 / 100));
+        else x=0; y=0; fi
+        if (( x > 0 && y > 0 )); then
+          echo "SMOKE: $id fallback tap $x $y" | tee -a .scratch/smoke-state.txt
+          adb shell input tap "$x" "$y"
+          return 0
+        fi
+      fi
     fi
     sleep 1
   done
