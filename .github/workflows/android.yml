@@ -144,7 +144,9 @@ jobs:
           data = apk.read_bytes()
           encoded = base64.b64encode(data).decode('ascii')
           print(f'::notice title=APK_TRANSFER_META::name={apk.name};bytes={len(data)};sha256={hashlib.sha256(data).hexdigest()}')
-          chunk_size = 48000
+          # GitHub check annotations truncate messages at 4,096 characters.
+          # Keep each encoded payload below that limit to make this reversible.
+          chunk_size = 3000
           for index, start in enumerate(range(0, len(encoded), chunk_size)):
               print(f'::notice title=APK_TRANSFER_{index:04d}::{encoded[start:start + chunk_size]}')
 
