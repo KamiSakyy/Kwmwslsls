@@ -25,19 +25,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install Android 36 SDK
         run: sdkmanager --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
@@ -102,7 +101,7 @@ jobs:
           fi
 
       - name: Upload minified release build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tsuyu-release-${{ steps.version.outputs.version }}-unsigned
           path: |
