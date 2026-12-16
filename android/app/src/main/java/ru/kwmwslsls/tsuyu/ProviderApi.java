@@ -28,7 +28,7 @@ public final class ProviderApi {
     private static final String[] KINOBOX = {"https://playcdnfb.top", "https://fbphdplay.top"};
     private static final String COLLAPS_TOKEN = "3463323530663761633061386338613635386337383931383662396135386135";
     private static final String ALLOHA_TOKEN = "303439343161396133636133616331366532623433323733343762626331";
-    private static final ExecutorService IO = Executors.newFixedThreadPool(4);
+    private static final ExecutorService IO = Executors.newFixedThreadPool(6);
     private ProviderApi() { }
 
     public static List<Title> catalog(Context context, String category, String query, String sort, String genre) {
@@ -66,6 +66,7 @@ public final class ProviderApi {
         if (!kp.isEmpty()) {
             tasks.add(() -> kinoboxPlayers(kp, title.isSeries(), season, episode));
             tasks.add(() -> allohaPlayers(kp, title.isSeries(), season, episode));
+            tasks.add(() -> kodikPlayer(kp, title.imdbId, title.isSeries(), season, episode));
         }
         for (List<Title.Variant> part : parallel(tasks)) for (Title.Variant variant : part) add(out, variant);
         for (Title.Variant variant : title.variants) add(out, variant);
@@ -73,17 +74,33 @@ public final class ProviderApi {
     }
 
     public static Title detail(Title title) {
-        if (title == null || !"demo".equals(title.backend) || !numeric(title.id)) return title;
-        try {
-            JSONObject raw = get(COLLAPS + "/franchise/details?token=" + token(COLLAPS_TOKEN) + "&id=" + enc(title.id));
-            if (raw.optJSONObject("data") != null) raw = raw.optJSONObject("data");
-            Title detail = collapsTitle(raw);
-            if (detail != null) {
-                copyMissing(title, detail);
-                detail.backend = "demo";
-                return detail;
-            }
-        } catch (Exception ignored) { }
+        if (title == null) return title;
+        String kp = numeric(title.kpId) ? title.kpId : numeric(title.id) ? title.id : "";
+        if ("collaps".equals(title.backend) || ("demo".equals(title.backend) && numeric(title.id))) {
+            try {
+                JSONObject raw = get(COLLAPS + "/franchise/details?token=" + token(COLLAPS_TOKEN) + "&id=" + enc(title.id));
+                if (raw.optJSONObject("data") != null) raw = raw.optJSONObject("data");
+                Title detail = collapsTitle(raw);
+                if (detail != null) {
+                    copyMissing(title, detail);
+                    if ("demo".equals(title.backend)) detail.backend = "demo";
+                    return detail;
+                }
+            } catch (Exception ignored) { }
+        }
+        if (!kp.isEmpty()) for (String host : KINOBOX) {
+            try {
+                JSONObject response = get(host + "/api/movies/" + enc(kp));
+                JSONObject data = response.optJSONObject("data");
+                JSONObject raw = data == null ? null : data.optJSONObject("movie");
+                Title detail = kinoboxTitle(raw);
+                if (detail != null) {
+                    copyMissing(title, detail);
+                    if (!"kinobox".equals(title.backend)) detail.backend = title.backend;
+                    return detail;
+                }
+            } catch (Exception ignored) { }
+        }
         return title;
     }
 
@@ -123,6 +140,7 @@ public final class ProviderApi {
         t.id = id; t.kpId = first(raw.optString("kinopoisk_id"), raw.optString("kinopoiskId"));
         t.title = name; t.originalTitle = first(raw.optString("name_eng"), raw.optString("origin_name"), raw.optString("originalTitle"));
         t.backend = "collaps"; t.year = raw.optInt("year", 0); t.description = text(raw.optString("description"));
+        t.imdbId = first(raw.optString("imdb_id"), raw.optString("imdbId"));
         t.poster = absolute(first(raw.optString("poster"), raw.optString("posterUrl"))); t.backdrop = t.poster;
         t.iframeUrl = absolute(first(raw.optString("iframe_url"), raw.optString("iframeUrl"), "https://api.datavex.ws/embed/movie/" + id));
         t.quality = first(raw.optString("quality"), "FHD (1080p)"); t.age = text(raw.optString("age"));
@@ -131,6 +149,7 @@ public final class ProviderApi {
         strings(raw.opt("voiceActing"), t.voices); strings(raw.opt("subtitle"), t.subtitles);
         String type = text(raw.optString("type")).toLowerCase(Locale.ROOT);
         boolean series = type.contains("ser");
+        t.mediaType = series ? "series" : "film";
         t.category = series ? (asian(t.countries) || contains(t.genres, "дорам") ? "dorama" : "series") : "film";
         if (contains(t.genres, "аниме") || type.contains("anime")) t.category = "anime";
         JSONArray seasons = raw.optJSONArray("seasons");
@@ -176,6 +195,7 @@ public final class ProviderApi {
         String name = first(names.optString("russian"), names.optString("original")); if (name.isEmpty()) return null;
         Title t = new Title(); t.id = kp; t.kpId = kp; t.title = name; t.originalTitle = text(names.optString("original"));
         t.backend = "kinobox"; t.year = raw.optInt("year", 0); t.description = first(raw.optString("description"), raw.optString("synopsis"));
+        t.imdbId = first(raw.optString("imdbId"), raw.optString("imdb_id"));
         JSONObject gallery = raw.optJSONObject("gallery"); if (gallery == null) gallery = new JSONObject();
         t.poster = absolute(gallery.optString("posterUrl")); t.backdrop = absolute(first(gallery.optString("coverUrl"), t.poster));
         t.iframeUrl = "https://api.datavex.ws/embed/kp/" + kp;
@@ -188,6 +208,7 @@ public final class ProviderApi {
         if (contains(t.genres, "аниме") || type.contains("anime")) t.category = "anime";
         else if (type.contains("series") || type.contains("tv") || type.contains("serial")) t.category = asian(t.countries) ? "dorama" : "series";
         else t.category = "film";
+        t.mediaType = type.contains("series") || type.contains("tv") || type.contains("serial") ? "series" : "film";
         return t;
     }
 
@@ -201,6 +222,21 @@ public final class ProviderApi {
             }
             add(out, "Kodik · " + cut.title, cut.quality, url, "kodik");
         }
+        return out;
+    }
+
+    private static List<Title.Variant> kodikPlayer(String kp, String imdb, boolean series, int season, int episode) {
+        List<Title.Variant> out = new ArrayList<>();
+        try {
+            String script = text(getText("https://kodik-add.com/add-players.min.js"));
+            java.util.regex.Matcher match = java.util.regex.Pattern.compile("\"([a-z0-9]{32})\"").matcher(script);
+            if (!match.find()) return out;
+            String path = "https://v1.kod-api.com/get-player?token=" + enc(match.group(1)) + "&kinopoiskID=" + enc(kp);
+            if (imdb != null && !imdb.trim().isEmpty()) path += "&imdbID=" + enc(imdb);
+            JSONObject row = get(path);
+            if (row.optBoolean("found", false)) add(out, "Kodik · " + first(row.optString("translation"), "Русская озвучка / Субтитры"),
+                    first(row.optString("quality"), "HD 720p"), episodeUrl(row.optString("link"), series, season, episode), "kodik");
+        } catch (Exception ignored) { }
         return out;
     }
 
@@ -278,6 +314,8 @@ public final class ProviderApi {
     private static String key(Title t) { return !t.kpId.trim().isEmpty() ? "kp:" + t.kpId : t.title.trim().toLowerCase(Locale.ROOT) + "|" + t.year; }
     private static void copyMissing(Title from, Title to) {
         if (to.kpId.trim().isEmpty()) to.kpId = from.kpId;
+        if (to.imdbId.trim().isEmpty()) to.imdbId = from.imdbId;
+        if (to.mediaType.trim().isEmpty()) to.mediaType = from.mediaType;
         if (to.poster.trim().isEmpty()) to.poster = from.poster;
         if (to.backdrop.trim().isEmpty()) to.backdrop = from.backdrop;
         if (to.iframeUrl.trim().isEmpty()) to.iframeUrl = from.iframeUrl;
@@ -311,16 +349,18 @@ public final class ProviderApi {
         return path + "?" + android.text.TextUtils.join("&", parts) + fragment;
     }
 
-    private static JSONObject get(String raw) throws Exception {
+    private static JSONObject get(String raw) throws Exception { return new JSONObject(getText(raw)); }
+
+    private static String getText(String raw) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(raw).openConnection();
         c.setConnectTimeout(4500); c.setReadTimeout(6500); c.setRequestMethod("GET"); c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("Accept", "application/json"); c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
+        c.setRequestProperty("Accept", raw.endsWith(".js") ? "application/javascript,text/javascript,*/*" : "application/json"); c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
         try {
             int status = c.getResponseCode(); if (status < 200 || status >= 300) throw new IllegalStateException("HTTP " + status);
             try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192]; int n;
                 while ((n = in.read(buffer)) != -1) { if (out.size() + n > 4 * 1024 * 1024) throw new IllegalStateException("API response too large"); out.write(buffer, 0, n); }
-                return new JSONObject(out.toString(StandardCharsets.UTF_8.name()));
+                return out.toString(StandardCharsets.UTF_8.name());
             }
         } finally { c.disconnect(); }
     }

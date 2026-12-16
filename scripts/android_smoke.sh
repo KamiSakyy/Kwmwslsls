@@ -14,15 +14,25 @@ annotate() {
   while IFS= read -r line; do
     safe="${line//'%'/'%25'}"; safe="${safe//$'\r'/'%0D'}"; safe="${safe//$'\n'/'%0A'}"
     echo "::error title=$title::$safe"
-  done < <(grep -E -A 4 "$pattern" "$file" | head -n 22 || true)
+  done < <(grep -E -A 4 "$pattern" "$file" | tail -n 7 || true)
 }
 finish() {
   local status=$?
   capture
   if (( status != 0 )); then
-    annotate .scratch/smoke-logcat.txt 'FATAL EXCEPTION|AndroidRuntime|Unable to start|ActivityNotFound|NoActivity|View not found|Activity not running|INSTALL_FAILED|Error:|Failure|TSUYU' 'Android smoke diagnostic'
-    annotate .scratch/smoke-ui.xml 'resource-id|class="android.widget' 'Android UI diagnostic'
+    annotate .scratch/smoke-logcat.txt 'FATAL EXCEPTION|AndroidRuntime|Process: ru.kwmwslsls.tsuyu.v2|Caused by|ClassNotFound|InflateException|NullPointerException|IllegalStateException|SecurityException|ActivityNotFound|INSTALL_FAILED' 'Android crash diagnostic'
     annotate .scratch/smoke-activities.txt 'mResumedActivity|mFocusedActivity|topResumedActivity|ru.kwmwslsls' 'Android activity diagnostic'
+    python3 - <<'PYUI'
+import xml.etree.ElementTree as ET
+try:
+ root=ET.parse('.scratch/smoke-ui.xml').getroot()
+ for node in root.iter('node'):
+  rid=node.get('resource-id','')
+  if any(x in rid for x in ('detail_play','feed_card','player_title','player_source_hint')):
+   print('::error title=Android UI diagnostic::'+rid+' '+node.get('bounds','')+' '+node.get('text',''))
+except Exception as e:
+ print('::error title=Android UI diagnostic::'+str(e))
+PYUI
   fi
   return "$status"
 }
@@ -67,6 +77,7 @@ PY
 )"
     if [[ -n "$coords" ]]; then
       read -r x y <<< "$coords"
+      echo "SMOKE: $id bounds center $x $y"
       adb shell input tap "$x" "$y"
       return 0
     fi

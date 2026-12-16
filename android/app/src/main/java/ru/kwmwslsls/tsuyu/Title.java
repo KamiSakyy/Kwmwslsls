@@ -12,6 +12,8 @@ import java.util.List;
 public final class Title {
     public String id = "";
     public String kpId = "";
+    public String imdbId = "";
+    public String mediaType = "";
     public String title = "Без названия";
     public String originalTitle = "";
     public String category = "series";
@@ -38,6 +40,8 @@ public final class Title {
     public final List<Variant> variants = new ArrayList<>();
 
     public boolean isSeries() {
+        if ("series".equalsIgnoreCase(mediaType) || "serial".equalsIgnoreCase(mediaType) || "tv".equalsIgnoreCase(mediaType)) return true;
+        if ("film".equalsIgnoreCase(mediaType) || "movie".equalsIgnoreCase(mediaType)) return false;
         return "series".equalsIgnoreCase(category) || "dorama".equalsIgnoreCase(category)
                 || "serial".equalsIgnoreCase(category)
                 || ("anime".equalsIgnoreCase(category)
@@ -77,6 +81,8 @@ public final class Title {
         try {
             out.put("id", safe(id));
             out.put("kpId", safe(kpId));
+            out.put("imdbId", safe(imdbId));
+            out.put("mediaType", safe(mediaType));
             out.put("title", safe(title));
             out.put("origTitle", safe(originalTitle));
             out.put("category", safe(category));
@@ -115,6 +121,8 @@ public final class Title {
         if (in == null) return t;
         t.id = in.optString("id", "");
         t.kpId = in.optString("kpId", "");
+        t.imdbId = in.optString("imdbId", "");
+        t.mediaType = in.optString("mediaType", "");
         t.title = in.optString("title", "Без названия");
         t.originalTitle = in.optString("origTitle", in.optString("originalTitle", ""));
         t.backend = in.optString("backend", "kodik");

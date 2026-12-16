@@ -68,6 +68,31 @@ public final class KodikApi {
         return group(request("search", params).optJSONArray("results"));
     }
 
+    public static Page listPage(Map<String, String> params) throws Exception {
+        Map<String, String> query = new LinkedHashMap<>(); query.put("limit", "50");
+        if (params != null) query.putAll(params);
+        return page(request("list", query));
+    }
+
+    public static Page listMore(String next) throws Exception {
+        if (next == null || !next.startsWith("https://")) return new Page();
+        try {
+            java.net.URI uri = new java.net.URI(next);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            if (!host.equals("kodik-api.com") && !host.endsWith(".kodik-api.com")) return new Page();
+        } catch (Exception ignored) { return new Page(); }
+        String url = next;
+        if (!url.contains("token=")) url += (url.contains("?") ? "&" : "?") + "token=" + decodeToken(ENCODED_TOKENS[tokenIndex]);
+        if (!url.contains("with_material_data=")) url += "&with_material_data=true";
+        if (!url.contains("not_blocked_for_me=")) url += "&not_blocked_for_me=true";
+        return page(getJson(url));
+    }
+
+    private static Page page(JSONObject result) {
+        Page page = new Page(); page.items = group(result.optJSONArray("results"));
+        page.next = first(result.optString("next_page", ""), ""); page.total = result.optInt("total", page.items.size()); return page;
+    }
+
     public static List<Cut> fetchCuts(Title title) throws Exception {
         Map<String, String> params = new LinkedHashMap<>();
         params.put("with_episodes_data", "true");
@@ -179,8 +204,8 @@ public final class KodikApi {
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
             if (item == null || item.optString("link", "").trim().isEmpty() || !ALLOWED_TYPES.contains(item.optString("type"))) continue;
-            String kp = item.optString("kinopoisk_id", "");
-            String imdb = item.optString("imdb_id", "");
+            String kp = first(item.optString("kinopoisk_id", ""), "");
+            String imdb = first(item.optString("imdb_id", ""), "");
             String key = !kp.trim().isEmpty() ? "kp:" + kp : !imdb.trim().isEmpty() ? "imdb:" + imdb
                     : "t:" + item.optString("title", "").trim().toLowerCase(Locale.ROOT) + "|" + item.optInt("year", 0);
             Bundle bundle = grouped.get(key);
@@ -203,11 +228,14 @@ public final class KodikApi {
         if (material == null) material = new JSONObject();
         Title title = new Title();
         title.id = item.optString("id", key);
-        title.kpId = item.optString("kinopoisk_id", "");
+        title.kpId = first(item.optString("kinopoisk_id", ""), "");
+        title.imdbId = first(item.optString("imdb_id", ""), "");
         title.title = first(material.optString("title", ""), item.optString("title", "Без названия"));
         title.originalTitle = first(material.optString("title_en", ""), item.optString("title_orig", ""));
         title.year = material.optInt("year", item.optInt("year", 0));
         title.category = categoryFor(item.optString("type"), material.optJSONArray("countries"));
+        String rawType = item.optString("type", "");
+        title.mediaType = rawType.contains("serial") || "multi-part-film".equals(rawType) ? "series" : "film";
         title.quality = item.optString("quality", "");
         title.description = first(material.optString("description", ""), material.optString("anime_description", ""));
         title.poster = first(material.optString("poster_url", ""), material.optString("anime_poster_url", ""));
@@ -217,6 +245,7 @@ public final class KodikApi {
         title.backend = "kodik";
         title.rating = material.optDouble("kinopoisk_rating", 0);
         title.imdbRating = material.optDouble("imdb_rating", 0);
+        if (material.has("minimal_age") && !material.isNull("minimal_age")) title.age = material.optString("minimal_age", "") + "+";
         title.episodesTotal = item.optInt("episodes_count", 0);
         title.seasonsCount = item.optInt("last_season", 0);
         readStrings(material.optJSONArray("countries"), title.countries);
@@ -381,7 +410,12 @@ public final class KodikApi {
 
     private static String episodeUrl(String base, int season, int episode) {
         if (base == null || base.trim().isEmpty()) return "";
-        return base + (base.contains("?") ? "&" : "?") + "season=" + season + "&episode=" + episode;
+        String normalized = absolute(base);
+        int hash = normalized.indexOf('#'); String fragment = hash < 0 ? "" : normalized.substring(hash); if (hash >= 0) normalized = normalized.substring(0, hash);
+        int question = normalized.indexOf('?'); String path = question < 0 ? normalized : normalized.substring(0, question);
+        String old = question < 0 ? "" : normalized.substring(question + 1); List<String> parts = new ArrayList<>();
+        for (String part : old.split("&")) { String name = part.split("=", 2)[0]; if (!part.isEmpty() && !"season".equalsIgnoreCase(name) && !"episode".equalsIgnoreCase(name)) parts.add(part); }
+        parts.add("season=" + season); parts.add("episode=" + episode); return path + "?" + android.text.TextUtils.join("&", parts) + fragment;
     }
 
     private static String absolute(String value) {
@@ -391,13 +425,20 @@ public final class KodikApi {
     }
 
     private static String first(String a, String b) {
-        return a != null && !a.trim().isEmpty() ? a : b == null ? "" : b;
+        if (a != null && !a.trim().isEmpty() && !"null".equalsIgnoreCase(a.trim())) return a.trim();
+        return b == null || "null".equalsIgnoreCase(b.trim()) ? "" : b.trim();
     }
 
     private static final class Bundle {
         JSONObject main;
         final List<JSONObject> variants = new ArrayList<>();
         Bundle(JSONObject initial) { main = initial; variants.add(initial); }
+    }
+
+    public static final class Page {
+        public List<Title> items = new ArrayList<>();
+        public String next = "";
+        public int total;
     }
 
     public static final class Cut {

@@ -469,7 +469,7 @@ public final class DetailActivity extends AppCompatActivity {
             try {
                 if ("kodik".equals(title.backend) || "demo".equals(title.backend) || "collaps".equals(title.backend) || "kinobox".equals(title.backend)) {
                     try { foundCuts = KodikApi.fetchCuts(title); } catch (Exception ignored) { }
-                    if ("demo".equals(title.backend)) expanded = ProviderApi.detail(title);
+                    expanded = ProviderApi.detail(title);
                     if (!UserStore.apiBase(this).trim().isEmpty()) {
                         try {
                             expanded = SiteApiClient.resolveTitle(this, title);

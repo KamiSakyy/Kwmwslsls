@@ -70,6 +70,12 @@ public final class SiteApiClient {
     /** Loads either API's local/live catalog and applies a common category filter. */
     public static List<Title> catalog(Context context, String category, String query,
                                       String sort, String genre) throws Exception {
+        return catalog(context, category, query, sort, genre, 60, 0, 0, false);
+    }
+
+    public static List<Title> catalog(Context context, String category, String query,
+                                      String sort, String genre, int limit, int offset,
+                                      int year, boolean featured) throws Exception {
         String base = normalize(UserStore.apiBase(context));
         if (base.isEmpty()) return new ArrayList<>();
         String cat = category == null ? "all" : category.toLowerCase(Locale.ROOT);
@@ -99,21 +105,21 @@ public final class SiteApiClient {
                 }
             }
         } else if (preferred == ApiKind.SITE_A) {
-            response = request(context, "GET", siteACatalogPath(cat, sort, genre), null);
+            response = request(context, "GET", siteACatalogPath(cat, sort, genre, limit, offset), null);
         } else if (preferred == ApiKind.SITE_B) {
-            response = request(context, "GET", siteBCatalogPath(cat, sort, genre), null);
+            response = request(context, "GET", siteBCatalogPath(cat, sort, genre, limit, year, featured), null);
         } else {
             // The catalog route is shared by both references. Try the site-B
             // query first, identify its item schema, then issue the correctly
             // filtered site-A query when that is the connected implementation.
-            response = request(context, "GET", siteBCatalogPath(cat, sort, genre), null);
+            response = request(context, "GET", siteBCatalogPath(cat, sort, genre, limit, year, featured), null);
             ApiKind detected = detectKind(response, ApiKind.SITE_B);
             rememberKind(context, detected);
             if (detected == ApiKind.SITE_A) {
-                response = request(context, "GET", siteACatalogPath(cat, sort, genre), null);
+                response = request(context, "GET", siteACatalogPath(cat, sort, genre, limit, offset), null);
             } else if (itemsFrom(response).length() == 0) {
                 try {
-                    JSONObject siteAResponse = request(context, "GET", siteACatalogPath(cat, sort, genre), null);
+                    JSONObject siteAResponse = request(context, "GET", siteACatalogPath(cat, sort, genre, limit, offset), null);
                     if (itemsFrom(siteAResponse).length() > 0) {
                         response = siteAResponse;
                         rememberKind(context, ApiKind.SITE_A);
@@ -337,8 +343,11 @@ public final class SiteApiClient {
         return true;
     }
 
-    public static List<HistoryEntry> history(Context context) throws Exception {
-        JSONObject response = request(context, "GET", "/api/history", null);
+    public static List<HistoryEntry> history(Context context) throws Exception { return history(context, 50); }
+
+    public static List<HistoryEntry> history(Context context, int limit) throws Exception {
+        String path = apiKind(context) == ApiKind.SITE_B ? "/api/history?limit=" + Math.max(1, Math.min(50, limit)) : "/api/history";
+        JSONObject response = request(context, "GET", path, null);
         ApiKind kind = detectKind(response, apiKind(context));
         if (kind == ApiKind.UNKNOWN) kind = apiKind(context);
         if (kind != ApiKind.UNKNOWN) rememberKind(context, kind);
@@ -391,7 +400,7 @@ public final class SiteApiClient {
             body.put("titleId", titleId);
             body.put("season", Math.max(1, season));
             body.put("episode", Math.max(1, episode));
-            body.put("source", sourceId(sourceName));
+            body.put("source", siteBSource(sourceName));
             body.put("voiceActing", sourceName == null ? JSONObject.NULL : sourceName);
             int percent = durationSec > 0 ? Math.max(1, Math.min(99, progressSec * 100 / durationSec)) : 1;
             body.put("progressPercent", watched ? 100 : percent);
@@ -400,9 +409,13 @@ public final class SiteApiClient {
         }
     }
 
-    public static boolean clearRemoteHistory(Context context) throws Exception {
+    public static boolean clearRemoteHistory(Context context) throws Exception { return clearRemoteHistory(context, ""); }
+
+    public static boolean clearRemoteHistory(Context context, String kpId) throws Exception {
         if (apiKind(context) == ApiKind.SITE_B) return false;
-        request(context, "DELETE", "/api/history", null);
+        String path = "/api/history";
+        if (numericId(kpId) > 0) path += "?kpId=" + enc(kpId);
+        request(context, "DELETE", path, null);
         rememberKind(context, ApiKind.SITE_A);
         return true;
     }
@@ -452,9 +465,54 @@ public final class SiteApiClient {
         return request(context, "POST", "/api/media/" + enc(kpId) + "/like", new JSONObject());
     }
 
+    public static JSONObject health(Context context) throws Exception { return request(context, "GET", "/api/health", null); }
+
     public static JSONObject sourceHealth(Context context) throws Exception {
-        if (apiKind(context) == ApiKind.SITE_B) return request(context, "GET", "/api/health", null);
+        if (apiKind(context) == ApiKind.SITE_B) return health(context);
         return request(context, "GET", "/api/sources/health", null);
+    }
+
+    public static String imageProxy(Context context, String url) {
+        String base = normalize(UserStore.apiBase(context));
+        if (base.isEmpty() || apiKind(context) == ApiKind.SITE_B || !url.startsWith("https://")) return url;
+        try {
+            String host = new URL(url).getHost().toLowerCase(Locale.ROOT);
+            for (String allowed : new String[]{"svc.cdn.yandex.net", "avatars.mds.yandex.net", "st.kp.yandex.net", "m.media-amazon.com", "static.tvmaze.com"}) {
+                if (host.equals(allowed) || host.endsWith("." + allowed)) return base + "/api/image?url=" + enc(url);
+            }
+        } catch (Exception ignored) { }
+        return url;
+    }
+
+    public static JSONObject bookmark(Context context, Title title) throws Exception {
+        long id = numericId(title.id);
+        if (id <= 0) throw new IllegalStateException("Для закладки нужен ID тайтла сайта");
+        return request(context, "GET", "/api/bookmarks?titleId=" + id, null);
+    }
+
+    public static JSONObject setBookmark(Context context, Title title, String collection) throws Exception {
+        long id = numericId(title.id);
+        if (id <= 0) throw new IllegalStateException("Для закладки нужен ID тайтла сайта");
+        JSONObject body = new JSONObject(); body.put("titleId", id);
+        String value = collection == null ? "watching" : collection.toLowerCase(Locale.ROOT);
+        if (!"watching".equals(value) && !"planned".equals(value) && !"completed".equals(value)) value = "watching";
+        body.put("collection", value);
+        return request(context, "POST", "/api/bookmarks", body);
+    }
+
+    public static JSONObject removeBookmark(Context context, Title title) throws Exception {
+        long id = numericId(title.id);
+        if (id <= 0) throw new IllegalStateException("Для закладки нужен ID тайтла сайта");
+        return request(context, "DELETE", "/api/bookmarks?titleId=" + id, null);
+    }
+
+    public static JSONObject updateProfile(Context context, String displayName, String preferredBalancer, String uiTheme) throws Exception {
+        if (apiKind(context) != ApiKind.SITE_A) throw new IllegalStateException("Редактирование профиля доступно в API сайта A");
+        JSONObject body = new JSONObject();
+        if (displayName != null && !displayName.trim().isEmpty()) body.put("displayName", displayName.trim());
+        if (preferredBalancer != null && !preferredBalancer.trim().isEmpty()) body.put("preferredBalancer", preferredBalancer.trim());
+        if (uiTheme != null && !uiTheme.trim().isEmpty()) body.put("uiTheme", uiTheme.trim());
+        return request(context, "PATCH", "/api/auth/me", body);
     }
 
     public static JSONObject authMe(Context context) throws Exception {
@@ -667,7 +725,7 @@ public final class SiteApiClient {
             body.put("announce", false);
             return request(context, "PATCH", "/api/rooms/" + enc(code.toUpperCase(Locale.ROOT)) + "/sync", body);
         }
-        body.put("source", sourceId(sourceName));
+        body.put("source", siteBSource(sourceName));
         body.put("voiceActing", sourceName == null ? JSONObject.NULL : sourceName);
         return request(context, "PATCH", "/api/rooms/" + enc(code.toUpperCase(Locale.ROOT)), body);
     }
@@ -914,6 +972,8 @@ public final class SiteApiClient {
     private static void copyMissing(Title from, Title to) {
         if (to.id.trim().isEmpty()) to.id = from.id;
         if (to.kpId.trim().isEmpty()) to.kpId = from.kpId;
+        if (to.imdbId.trim().isEmpty()) to.imdbId = from.imdbId;
+        if (to.mediaType.trim().isEmpty()) to.mediaType = from.mediaType;
         if (to.title.trim().isEmpty()) to.title = from.title;
         if (to.originalTitle.trim().isEmpty()) to.originalTitle = from.originalTitle;
         if (to.poster.trim().isEmpty()) to.poster = from.poster;
@@ -946,6 +1006,8 @@ public final class SiteApiClient {
         title.id = first(raw.optString("id"), raw.optString("collapsId"), raw.optString("collaps_id"));
         title.kpId = first(raw.optString("kpId"), raw.optString("kinopoiskId"),
                 raw.optString("kinopoisk_id"), raw.optString("kp_id"));
+        title.imdbId = first(raw.optString("imdbId"), raw.optString("imdb_id"));
+        title.mediaType = first(raw.optString("mediaType"), raw.optString("rawType"), raw.optString("raw_type"));
         title.poster = first(raw.optString("poster"), raw.optString("posterUrl"),
                 raw.optString("poster_url"), raw.optString("anime_poster_url"));
         title.backdrop = first(raw.optString("backdrop"), raw.optString("backdropUrl"),
@@ -990,6 +1052,7 @@ public final class SiteApiClient {
         }
         if (title.id.isEmpty()) title.id = title.kpId;
         if (title.kpId.isEmpty() && kind == ApiKind.SITE_A && numericId(title.id) > 0) title.kpId = title.id;
+        if (kind == ApiKind.SITE_A && numericId(title.kpId) > 0) title.id = title.kpId;
         title.backend = kind == ApiKind.SITE_B ? "siteB" : kind == ApiKind.SITE_A ? "siteA" : "kodik";
         if (title.seasonsCount == 0) title.seasonsCount = title.seasons.size();
         if (title.episodesTotal == 0) {
@@ -1050,7 +1113,7 @@ public final class SiteApiClient {
         if (object == null) return fallback;
         if (object.has("collapsId") || object.has("collaps_id") || object.has("mediaType")
                 || object.has("seasonsData") || object.has("voiceActing")) return ApiKind.SITE_B;
-        if (object.has("kpId") || object.has("titleRu") || object.has("title_ru") || object.has("ratingKp")) return ApiKind.SITE_A;
+        if (object.has("kpId") || object.has("titleRu") || object.has("title_ru") || object.has("ratingKp") || object.has("rawType")) return ApiKind.SITE_A;
         JSONArray items = object.optJSONArray("items");
         if (items != null && items.length() > 0) {
             JSONObject first = items.optJSONObject(0);
@@ -1061,20 +1124,23 @@ public final class SiteApiClient {
         return fallback;
     }
 
-    private static String siteACatalogPath(String category, String sort, String genre) {
+    private static String siteACatalogPath(String category, String sort, String genre, int limit, int offset) {
         String type = siteAType(category);
         StringBuilder path = new StringBuilder("/api/catalog?type=").append(enc(type))
                 .append("&sort=").append(enc(sort == null || sort.isEmpty() ? "rating" : sort))
-                .append("&limit=60&offset=0");
+                .append("&limit=").append(Math.max(1, Math.min(100, limit)))
+                .append("&offset=").append(Math.max(0, offset));
         if (genre != null && !genre.trim().isEmpty()) path.append("&genre=").append(enc(genre.trim()));
         return path.toString();
     }
 
-    private static String siteBCatalogPath(String category, String sort, String genre) {
+    private static String siteBCatalogPath(String category, String sort, String genre, int limit, int year, boolean featured) {
         StringBuilder path = new StringBuilder("/api/catalog?category=").append(enc(siteBCategory(category)))
                 .append("&sort=").append(enc(sort == null || sort.isEmpty() ? "popular" : sort))
-                .append("&limit=60&offset=0");
+                .append("&limit=").append(Math.max(1, Math.min(100, limit)));
         if (genre != null && !genre.trim().isEmpty()) path.append("&genre=").append(enc(genre.trim()));
+        if (year >= 1000 && year <= 9999) path.append("&year=").append(year);
+        if (featured) path.append("&featured=true");
         return path.toString();
     }
 
@@ -1148,6 +1214,8 @@ public final class SiteApiClient {
         try { return Long.parseLong(value); } catch (Exception ignored) { return -1; }
     }
 
+    private static String siteBSource(String sourceName) { return sourceName != null && sourceName.toLowerCase(Locale.ROOT).contains("alloha") ? "alloha" : "collaps"; }
+
     private static String sourceId(String sourceName) {
         String value = sourceName == null ? "" : sourceName.toLowerCase(Locale.ROOT);
         return value.contains("alloha") ? "alloha" : value.contains("kodik") ? "kodik"
@@ -1156,6 +1224,7 @@ public final class SiteApiClient {
 
     private static String withEpisodeParams(String raw, int season, int episode) {
         if (raw == null || raw.trim().isEmpty() || season <= 0 || episode <= 0) return raw == null ? "" : raw;
+        if (raw.startsWith("//")) raw = "https:" + raw;
         try {
             Uri old = Uri.parse(raw);
             Uri.Builder builder = old.buildUpon().clearQuery();

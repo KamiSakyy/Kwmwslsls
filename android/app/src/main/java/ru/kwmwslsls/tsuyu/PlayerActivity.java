@@ -123,6 +123,8 @@ public final class PlayerActivity extends AppCompatActivity {
     private int optionsGeneration;
     private List<KodikApi.Cut> cuts = new ArrayList<>();
     private List<Title.Variant> siteVariants = new ArrayList<>();
+    private final java.util.Set<String> attemptedSources = new java.util.LinkedHashSet<>();
+    private boolean fallbackRequested;
 
     private LinearLayout playerRoot;
     private VideoSurface playerSurface;
@@ -330,6 +332,7 @@ public final class PlayerActivity extends AppCompatActivity {
         StreamUrl.Kind kind = StreamUrl.kind(url, mime);
         sourceMime = StreamUrl.mime(kind);
         sourceUrl = url;
+        if (!url.isEmpty()) attemptedSources.add(url);
         sourceName = label == null || label.trim().isEmpty() ? "Источник" : label;
         boolean direct = StreamUrl.downloadable(kind);
         if (direct) sourceUrl = StreamUrl.mediaUrl(url, mime);
@@ -408,7 +411,7 @@ public final class PlayerActivity extends AppCompatActivity {
                 @Override public void onPlayerError(androidx.media3.common.PlaybackException error) {
                     loading.setVisibility(View.GONE);
                     setKeepScreenOn(false);
-                    Ui.toast(PlayerActivity.this, "Не удалось воспроизвести поток");
+                    if (!tryNextProvider()) Ui.toast(PlayerActivity.this, "Не удалось воспроизвести поток. Попробуйте другой источник.");
                 }
             });
             MediaItem.Builder media = new MediaItem.Builder().setUri(Uri.parse(url));
@@ -436,11 +439,18 @@ public final class PlayerActivity extends AppCompatActivity {
     private void startWebView(String url) {
         stopWebView();
         final int generation = ++webGeneration;
-        try { webView = new WebView(this); } catch (Exception error) {
+        try {
+            webView = new WebView(this);
+            configureWebView(url, generation);
+        } catch (Exception | LinkageError error) {
+            android.util.Log.e("TSUYU", "WebView initialization failed", error);
+            stopWebView();
             loading.setVisibility(View.GONE);
-            sourceHint.setText("WebView недоступен. Обновите Android System WebView и повторите.");
-            return;
+            if (!tryNextProvider()) sourceHint.setText("WebView недоступен. Обновите Android System WebView или выберите другой источник.");
         }
+    }
+
+    private void configureWebView(String url, int generation) {
         webView.setBackgroundColor(Color.BLACK);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -487,7 +497,14 @@ public final class PlayerActivity extends AppCompatActivity {
             @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
                 if (webView == view && generation == webGeneration && request != null && request.isForMainFrame()) {
                     loading.setVisibility(View.GONE);
-                    sourceHint.setText("Источник не загрузился. Попробуйте сменить озвучку или провайдера.");
+                    if (!tryNextProvider()) sourceHint.setText("Источник не загрузился. Попробуйте сменить озвучку или провайдера.");
+                }
+            }
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (webView == view && generation == webGeneration && request != null && request.isForMainFrame()
+                        && response != null && response.getStatusCode() >= 400) {
+                    loading.setVisibility(View.GONE);
+                    if (!tryNextProvider()) sourceHint.setText("Источник вернул HTTP " + response.getStatusCode() + ". Попробуйте другого провайдера.");
                 }
             }
         });
@@ -503,6 +520,22 @@ public final class PlayerActivity extends AppCompatActivity {
         });
         playerSurface.addView(webView, 0, new FrameLayout.LayoutParams(-1, -1));
         webView.loadUrl(url);
+    }
+
+    private boolean tryNextProvider() {
+        if (offlinePlayback || isFinishing() || isDestroyed()) return false;
+        fallbackRequested = true;
+        List<Title.Variant> options = new ArrayList<>(siteVariants);
+        options.addAll(title.variants);
+        for (Title.Variant option : options) {
+            String url = StreamUrl.normalize(option.url);
+            if (url.isEmpty() || attemptedSources.contains(url)) continue;
+            fallbackRequested = false;
+            sourceHint.setText("Пробуем резервный источник: " + option.title);
+            loadSource(url, option.title);
+            return true;
+        }
+        return false;
     }
 
     private String readSnifferScript() {
@@ -686,6 +719,7 @@ public final class PlayerActivity extends AppCompatActivity {
                 if (isFinishing() || generation != optionsGeneration) return;
                 siteVariants = result;
                 if (sourceUrl.isEmpty() && !result.isEmpty()) loadSource(result.get(0).url, result.get(0).title);
+                else if (fallbackRequested) tryNextProvider();
                 setDownloadState();
             });
         });

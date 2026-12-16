@@ -145,7 +145,7 @@ public final class Ui {
 
     public static void tap(View view) {
         if (view == null) return;
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        try { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Exception ignored) { }
     }
 
     public static void pop(View view) {
@@ -185,9 +185,11 @@ public final class Ui {
 
     public static void change(ViewGroup parent) {
         if (parent == null || !motionEnabled(parent.getContext())) return;
-        AutoTransition transition = new AutoTransition();
-        transition.setDuration(190);
-        TransitionManager.beginDelayedTransition(parent, transition);
+        try {
+            AutoTransition transition = new AutoTransition();
+            transition.setDuration(190);
+            TransitionManager.beginDelayedTransition(parent, transition);
+        } catch (Exception ignored) { }
     }
 
     public static void edgeToEdge(Activity activity, View root) {
