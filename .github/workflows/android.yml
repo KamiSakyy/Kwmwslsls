@@ -49,6 +49,13 @@ jobs:
       - name: Install Android 36 SDK
         run: sdkmanager --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
 
+      - name: Verify published handoff APK with apksigner
+        if: hashFiles('handoff/TSUYU-v1.0.apk') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs handoff/TSUYU-v1.0.apk
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.5.0
 
