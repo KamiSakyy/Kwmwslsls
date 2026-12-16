@@ -255,6 +255,7 @@ jobs:
             .scratch/smoke-logcat.txt
             .scratch/smoke-ui.xml
             .scratch/smoke-activities.txt
+            .scratch/smoke-state.txt
           if-no-files-found: ignore
 
   export-apk:

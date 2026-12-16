@@ -158,6 +158,7 @@ public final class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        android.util.Log.i("TSUYU", "PlayerActivity onCreate start");
         try {
             title = Title.fromJson(new JSONObject(getIntent().getStringExtra(EXTRA_TITLE) == null
                     ? "{}" : getIntent().getStringExtra(EXTRA_TITLE)));
@@ -176,8 +177,10 @@ public final class PlayerActivity extends AppCompatActivity {
         if (roomCode == null) roomCode = "";
         offlinePlayback = getIntent().getBooleanExtra(EXTRA_OFFLINE, false);
         setContentView(R.layout.activity_player);
+        android.util.Log.i("TSUYU", "PlayerActivity layout inflated");
         Ui.edgeToEdge(this, findViewById(R.id.player_root));
         bindViews();
+        android.util.Log.i("TSUYU", "PlayerActivity views bound");
         applyPlayerLayout();
         scaleGestureDetector = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(ScaleGestureDetector detector) {
@@ -189,6 +192,7 @@ public final class PlayerActivity extends AppCompatActivity {
             }
         });
         loadSource(sourceUrl, sourceName, false, sourceMime);
+        android.util.Log.i("TSUYU", "PlayerActivity source loaded");
         showEpisodeChoices();
         loadSourceOptions();
         UserStore.saveProgress(this, title, season, episode, sourceUrl);

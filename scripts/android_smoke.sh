@@ -9,19 +9,21 @@ adb shell am start -W -n ru.kwmwslsls.tsuyu.v2/ru.kwmwslsls.tsuyu.MainActivity
 
 capture() { adb logcat -d -v brief > .scratch/smoke-logcat.txt || true; adb shell dumpsys activity activities > .scratch/smoke-activities.txt 2>&1 || true; }
 annotate() {
-  local file="$1" pattern="$2" title="$3" line safe
+  local file="$1" pattern="$2" title="$3" limit="${4:-5}" context="${5:-0}" direction="${6:-head}" line safe
   [[ -f "$file" ]] || return 0
   while IFS= read -r line; do
     safe="${line//'%'/'%25'}"; safe="${safe//$'\r'/'%0D'}"; safe="${safe//$'\n'/'%0A'}"
     echo "::error title=$title::$safe"
-  done < <(grep -E -A 4 "$pattern" "$file" | tail -n 7 || true)
+  done < <(grep -E -A "$context" "$pattern" "$file" | "$direction" -n "$limit" || true)
 }
 finish() {
   local status=$?
   capture
   if (( status != 0 )); then
-    annotate .scratch/smoke-logcat.txt 'FATAL EXCEPTION|AndroidRuntime|Process: ru.kwmwslsls.tsuyu.v2|Caused by|ClassNotFound|InflateException|NullPointerException|IllegalStateException|SecurityException|ActivityNotFound|INSTALL_FAILED' 'Android crash diagnostic'
-    annotate .scratch/smoke-activities.txt 'mResumedActivity|mFocusedActivity|topResumedActivity|ru.kwmwslsls' 'Android activity diagnostic'
+    annotate .scratch/smoke-logcat.txt 'FATAL EXCEPTION|Process: ru.kwmwslsls.tsuyu.v2|AndroidRuntime.*(ru.kwmwslsls|Caused by|FATAL|Exception)|Unable to find explicit activity|ClassNotFound|InflateException|INSTALL_FAILED' 'Android crash diagnostic' 5 4
+    annotate .scratch/smoke-logcat.txt 'TSUYU.*(playback|Player|WebView|crash)' 'Android TSUYU diagnostic' 3 0 tail
+    annotate .scratch/smoke-activities.txt 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity' 'Android activity diagnostic' 1 0 tail
+    annotate .scratch/smoke-state.txt 'SMOKE' 'Android smoke state' 1 0 tail
     python3 - <<'PYUI'
 import xml.etree.ElementTree as ET
 try:
@@ -48,7 +50,7 @@ assert_activity() {
   local name="$1"
   echo "SMOKE: waiting for $name"
   for _ in $(seq 1 18); do
-    if adb shell dumpsys activity activities | grep -F "$name" >/dev/null && assert_alive; then return 0; fi
+    if adb shell dumpsys activity activities | grep -E 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity' | grep -F "$name" >/dev/null && assert_alive; then return 0; fi
     sleep 1
   done
   capture; echo "Activity not running: $name" >&2; echo "::error title=Android smoke::Activity not running: $name"; return 1
@@ -77,7 +79,7 @@ PY
 )"
     if [[ -n "$coords" ]]; then
       read -r x y <<< "$coords"
-      echo "SMOKE: $id bounds center $x $y"
+      echo "SMOKE: $id bounds center $x $y" | tee -a .scratch/smoke-state.txt
       adb shell input tap "$x" "$y"
       return 0
     fi

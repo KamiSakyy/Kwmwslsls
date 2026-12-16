@@ -546,6 +546,7 @@ public final class DetailActivity extends AppCompatActivity {
     }
 
     private void startPlayback(Title.Episode selectedEpisode) {
+        android.util.Log.i("TSUYU", "Detail playback tapped: " + title.title);
         String url = "";
         String episodeTitle = title.title;
         int season = selectedSeason;
@@ -631,6 +632,7 @@ public final class DetailActivity extends AppCompatActivity {
                     .setPositiveButton("Понятно", null).show();
             return;
         }
+        android.util.Log.i("TSUYU", "Detail starting PlayerActivity: " + url);
         UserStore.saveProgress(this, title, season, episodeNo, url);
         Intent intent = new Intent(this, PlayerActivity.class);
         intent.putExtra(PlayerActivity.EXTRA_TITLE, title.toJson().toString());
