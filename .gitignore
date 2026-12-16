@@ -1,0 +1,27 @@
+# Android / Gradle build state
+.gradle/
+**/.gradle/
+**/build/
+android/local.properties
+local.properties
+*.iml
+.idea/
+
+# Locally generated signing material (never commit release keys)
+.local/
+android/keystore/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Local handoff binaries; generated separately from source commits
+/handoff/*
+!/handoff/.gitkeep
+
+# Scratch assets and parser/test environments
+.scratch/
+.venv/
+__pycache__/
+*.pyc
