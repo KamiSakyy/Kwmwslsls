@@ -27,6 +27,9 @@ public final class Title {
     public int episodesTotal;
     public double rating;
     public double imdbRating;
+    public boolean favorited;
+    public boolean liked;
+    public int likesCount;
     public final List<String> countries = new ArrayList<>();
     public final List<String> genres = new ArrayList<>();
     public final List<String> voices = new ArrayList<>();
@@ -36,7 +39,9 @@ public final class Title {
 
     public boolean isSeries() {
         return "series".equalsIgnoreCase(category) || "dorama".equalsIgnoreCase(category)
-                || "serial".equalsIgnoreCase(category);
+                || "serial".equalsIgnoreCase(category)
+                || ("anime".equalsIgnoreCase(category)
+                && (episodesTotal > 0 || seasonsCount > 0 || !seasons.isEmpty()));
     }
 
     public String stableKey() {
@@ -87,6 +92,9 @@ public final class Title {
             out.put("episodesTotal", episodesTotal);
             out.put("rating", rating);
             out.put("imdbRating", imdbRating);
+            out.put("favorited", favorited);
+            out.put("liked", liked);
+            out.put("likesCount", likesCount);
             out.put("countries", new JSONArray(countries));
             out.put("genres", new JSONArray(genres));
             out.put("voices", new JSONArray(voices));
@@ -128,6 +136,9 @@ public final class Title {
         t.episodesTotal = in.optInt("episodesTotal", in.optInt("episodes_total", 0));
         t.rating = number(in, "rating", "kpRating", "ratingKp", "kp_rating");
         t.imdbRating = number(in, "imdbRating", "ratingImdb", "imdb_rating");
+        t.favorited = in.optBoolean("favorited", in.optBoolean("isFavorite", false));
+        t.liked = in.optBoolean("liked", in.optBoolean("isLiked", false));
+        t.likesCount = in.optInt("likesCount", in.optInt("likes_count", 0));
         readStrings(in.optJSONArray("countries"), t.countries);
         readStrings(in.optJSONArray("genres"), t.genres);
         readStrings(in.optJSONArray("voices"), t.voices);
@@ -168,10 +179,10 @@ public final class Title {
     }
 
     private static String normalizeCategory(String value) {
-        String v = value == null ? "series" : value.toLowerCase();
-        if (v.contains("dorama")) return "dorama";
-        if (v.contains("anime")) return "anime";
-        if (v.contains("movie") || v.contains("film") || v.contains("мультфильм")) return "film";
+        String v = value == null ? "series" : value.toLowerCase(java.util.Locale.ROOT);
+        if (v.contains("dorama") || v.contains("дорам")) return "dorama";
+        if (v.contains("anime") || v.contains("аниме")) return "anime";
+        if (v.contains("movie") || v.contains("film") || v.contains("фильм") || v.contains("мультфильм")) return "film";
         return "series";
     }
 

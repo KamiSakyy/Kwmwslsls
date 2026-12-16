@@ -58,6 +58,7 @@ public final class PlayerActivity extends Activity {
     public static final String EXTRA_EPISODE_TITLE = "episode_title";
     public static final String EXTRA_CUT_ID = "cut_id";
     public static final String EXTRA_OFFLINE = "offline";
+    public static final String EXTRA_ROOM_CODE = "room_code";
     private static final int REQUEST_NOTIFICATIONS = 4102;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -68,11 +69,22 @@ public final class PlayerActivity extends Activity {
             main.postDelayed(this, 500);
         }
     };
+    private final Runnable roomStateRefresh = new Runnable() {
+        @Override public void run() {
+            if (!roomCode.isEmpty() && !isFinishing()) {
+                refreshRoomState();
+                main.postDelayed(this, 12000);
+            }
+        }
+    };
 
     private Title title;
     private String sourceUrl = "";
     private String sourceName = "Источник";
     private String episodeName = "";
+    private String roomCode = "";
+    private String pendingRoomEpisode = "";
+    private long lastHistorySync;
     private int season = 1;
     private int episode = 1;
     private int wantedCutId = -1;
@@ -108,6 +120,8 @@ public final class PlayerActivity extends Activity {
     private WebChromeClient.CustomViewCallback providerFullscreenCallback;
     private View fullscreenExitButton;
     private int pendingDownloadRequest;
+    private int roomSyncGeneration;
+    private SiteApiClient.RoomStream roomStream;
     private ScaleGestureDetector scaleGestureDetector;
     private boolean scaleTouchActive;
 
@@ -129,6 +143,8 @@ public final class PlayerActivity extends Activity {
         episodeName = getIntent().getStringExtra(EXTRA_EPISODE_TITLE);
         if (episodeName == null || episodeName.trim().isEmpty()) episodeName = title.title;
         wantedCutId = getIntent().getIntExtra(EXTRA_CUT_ID, -1);
+        roomCode = getIntent().getStringExtra(EXTRA_ROOM_CODE);
+        if (roomCode == null) roomCode = "";
         offlinePlayback = getIntent().getBooleanExtra(EXTRA_OFFLINE, false);
         setContentView(R.layout.activity_player);
         bindViews();
@@ -145,6 +161,7 @@ public final class PlayerActivity extends Activity {
         showEpisodeChoices();
         loadSourceOptions();
         UserStore.saveProgress(this, title, season, episode, sourceUrl);
+        saveRemoteHistory(false);
     }
 
     @Override
@@ -173,11 +190,16 @@ public final class PlayerActivity extends Activity {
         main.post(progressTick);
         if (webView != null) webView.onResume();
         if (player != null) player.play();
+        connectRoomSync();
     }
 
     @Override
     protected void onPause() {
         main.removeCallbacks(progressTick);
+        main.removeCallbacks(roomStateRefresh);
+        if (roomStream != null) { roomStream.close(); roomStream = null; }
+        saveRemoteHistory(false);
+        syncRoomState(false);
         if (player != null) player.pause();
         if (webView != null) webView.onPause();
         super.onPause();
@@ -186,6 +208,8 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         main.removeCallbacks(progressTick);
+        main.removeCallbacks(roomStateRefresh);
+        if (roomStream != null) { roomStream.close(); roomStream = null; }
         if (player != null) {
             player.release();
             player = null;
@@ -260,7 +284,10 @@ public final class PlayerActivity extends Activity {
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { userSeeking = true; }
             @Override public void onStopTrackingTouch(SeekBar bar) {
-                if (player != null && player.getDuration() > 0) player.seekTo(player.getDuration() * bar.getProgress() / 1000);
+                if (player != null && player.getDuration() > 0) {
+                    player.seekTo(player.getDuration() * bar.getProgress() / 1000);
+                    syncRoomState(player.isPlaying());
+                }
                 userSeeking = false;
             }
         });
@@ -326,7 +353,11 @@ public final class PlayerActivity extends Activity {
             player.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int state) {
                     if (state == Player.STATE_READY) loading.setVisibility(View.GONE);
-                    if (state == Player.STATE_ENDED) playPause.setText("▶");
+                    if (state == Player.STATE_ENDED) {
+                        playPause.setText("▶");
+                        saveRemoteHistory(true);
+                        syncRoomState(false);
+                    }
                     updateProgress();
                 }
                 @Override public void onIsPlayingChanged(boolean playing) {
@@ -480,6 +511,8 @@ public final class PlayerActivity extends Activity {
                     loadSource(nextUrl, sourceName);
                     showEpisodeChoices();
                     UserStore.saveProgress(this, title, season, episode, nextUrl);
+                    saveRemoteHistory(false);
+                    syncRoomState(true);
                 });
                 episodeChips.addView(chip, lp);
             }
@@ -569,6 +602,8 @@ public final class PlayerActivity extends Activity {
             episodeName = title.isSeries() ? "Серия " + episode : title.title;
             UserStore.saveProgress(this, title, season, episode, url);
             loadSource(url, sourceName);
+            saveRemoteHistory(false);
+            syncRoomState(true);
             showEpisodeChoices();
             loadSourceOptions();
         }).show();
@@ -581,6 +616,7 @@ public final class PlayerActivity extends Activity {
         }
         if (player.isPlaying()) player.pause();
         else player.play();
+        syncRoomState(player.isPlaying());
     }
 
     private void seekBy(long delta) {
@@ -588,6 +624,7 @@ public final class PlayerActivity extends Activity {
         player.seekTo(Math.max(0, Math.min(player.getDuration(), player.getCurrentPosition() + delta)));
         Ui.tap(findViewById(R.id.player_surface));
         updateProgress();
+        syncRoomState(player.isPlaying());
     }
 
     private void updateProgress() {
@@ -601,6 +638,173 @@ public final class PlayerActivity extends Activity {
             seekBar.setProgress((int) Math.min(1000, position * 1000 / duration));
         }
         playPause.setText(player.isPlaying() ? "Ⅱ" : "▶");
+        long now = System.currentTimeMillis();
+        if (now - lastHistorySync > 30000) saveRemoteHistory(false);
+    }
+
+    private void saveRemoteHistory(boolean watched) {
+        if (title == null || UserStore.apiBase(this).isEmpty() || offlinePlayback) return;
+        long positionMs = player == null ? 0 : Math.max(0, player.getCurrentPosition());
+        long durationMs = player == null ? 0 : Math.max(0, player.getDuration());
+        int position = (int) Math.min(86400, positionMs / 1000);
+        int duration = (int) Math.min(86400, durationMs / 1000);
+        lastHistorySync = System.currentTimeMillis();
+        UserStore.mergeHistoryEntry(this, title, season, episode, position, duration,
+                duration > 0 ? (int) Math.min(100, position * 100L / duration) : 1, watched, sourceUrl);
+        io.execute(() -> {
+            try { SiteApiClient.saveHistory(this, title, season, episode, position, duration, watched, sourceName); }
+            catch (Exception ignored) { }
+        });
+    }
+
+    private void syncRoomState(boolean playing) {
+        if (roomCode == null || roomCode.trim().isEmpty() || UserStore.apiBase(this).isEmpty()) return;
+        int position = player == null ? 0 : (int) Math.max(0, player.getCurrentPosition() / 1000);
+        io.execute(() -> {
+            try { SiteApiClient.syncRoom(this, roomCode, season, episode, playing, position, sourceName); }
+            catch (Exception ignored) { }
+        });
+    }
+
+    private void connectRoomSync() {
+        if (roomCode == null || roomCode.trim().isEmpty() || UserStore.apiBase(this).isEmpty()) return;
+        if (roomStream != null) roomStream.close();
+        roomStream = SiteApiClient.openRoomStream(this, roomCode, this::handleRoomEvent);
+        refreshRoomState();
+        main.removeCallbacks(roomStateRefresh);
+        main.postDelayed(roomStateRefresh, 12000);
+    }
+
+    private void refreshRoomState() {
+        if (roomCode == null || roomCode.trim().isEmpty() || UserStore.apiBase(this).isEmpty()) return;
+        String code = roomCode;
+        io.execute(() -> {
+            SiteApiClient.Room state;
+            try { state = SiteApiClient.room(this, code); }
+            catch (Exception ignored) { return; }
+            if (state == null) return;
+            main.post(() -> {
+                if (!isFinishing() && code.equals(roomCode)) applyRoomState(state);
+            });
+        });
+    }
+
+    private void handleRoomEvent(String payload) {
+        if (payload == null) return;
+        int separator = payload.indexOf('\n');
+        if (separator < 0 || !"sync".equals(payload.substring(0, separator).trim())) return;
+        try {
+            JSONObject event = new JSONObject(payload.substring(separator + 1));
+            JSONObject state = event.optJSONObject("room");
+            if (state == null) state = event;
+            int targetSeason = Math.max(1, state.optInt("season", season));
+            int targetEpisode = Math.max(1, state.optInt("episode", episode));
+            int position = state.has("positionSec") && !state.isNull("positionSec")
+                    ? Math.max(0, state.optInt("positionSec", 0)) : -1;
+            boolean playing = state.optBoolean("isPlaying", player != null && player.isPlaying());
+            String source = firstNonEmpty(state.optString("translation"), state.optString("voiceActing"));
+            if (source.isEmpty()) source = firstNonEmpty(state.optString("balancer"), state.optString("source"));
+            int remotePosition = position;
+            String remoteSource = source;
+            main.post(() -> applyRemoteRoomState(targetSeason, targetEpisode, remotePosition, playing, remoteSource));
+        } catch (Exception ignored) { }
+    }
+
+    private void applyRoomState(SiteApiClient.Room state) {
+        if (state == null) return;
+        applyRemoteRoomState(Math.max(1, state.season), Math.max(1, state.episode),
+                state.hasPosition ? Math.max(0, state.positionSec) : -1,
+                state.isPlaying, firstNonEmpty(state.voiceActing, state.source));
+    }
+
+    private void applyRemoteRoomState(int targetSeason, int targetEpisode, int positionSec,
+                                      boolean playing, String remoteSource) {
+        if (roomCode == null || roomCode.isEmpty() || isFinishing()) return;
+        if (targetSeason != season || targetEpisode != episode) {
+            loadRoomEpisode(targetSeason, targetEpisode, positionSec, playing, remoteSource);
+            return;
+        }
+        applyRemotePlayback(positionSec, playing);
+    }
+
+    private void loadRoomEpisode(int targetSeason, int targetEpisode, int positionSec,
+                                 boolean playing, String remoteSource) {
+        String key = targetSeason + ":" + targetEpisode;
+        if (key.equals(pendingRoomEpisode)) return;
+        pendingRoomEpisode = key;
+        final int generation = ++roomSyncGeneration;
+        io.execute(() -> {
+            String url = "";
+            String label = remoteSource == null || remoteSource.trim().isEmpty() ? sourceName : remoteSource;
+            try {
+                List<Title.Variant> variants = SiteApiClient.playerVariants(this, title, targetSeason, targetEpisode);
+                if (!variants.isEmpty()) {
+                    Title.Variant chosen = variants.get(0);
+                    String wanted = label.toLowerCase(Locale.ROOT);
+                    for (Title.Variant candidate : variants) {
+                        String name = candidate.title == null ? "" : candidate.title.toLowerCase(Locale.ROOT);
+                        if (!wanted.isEmpty() && (name.contains(wanted) || wanted.contains(name))) {
+                            chosen = candidate;
+                            break;
+                        }
+                    }
+                    url = chosen.url;
+                    label = chosen.title;
+                }
+            } catch (Exception ignored) { }
+            if (url.trim().isEmpty()) {
+                Title.Episode localEpisode = findRoomEpisode(targetSeason, targetEpisode);
+                if (localEpisode != null) url = localEpisode.url;
+            }
+            String playerUrl = url;
+            String playerLabel = label;
+            main.post(() -> {
+                if (generation != roomSyncGeneration || isFinishing() || !key.equals(pendingRoomEpisode)) return;
+                pendingRoomEpisode = "";
+                if (playerUrl == null || playerUrl.trim().isEmpty()) return;
+                season = targetSeason;
+                episode = targetEpisode;
+                episodeName = "Серия " + targetEpisode;
+                loadSource(playerUrl, playerLabel);
+                showEpisodeChoices();
+                UserStore.saveProgress(this, title, season, episode, playerUrl);
+                applyRemotePlayback(positionSec, playing);
+            });
+        });
+    }
+
+    private Title.Episode findRoomEpisode(int targetSeason, int targetEpisode) {
+        for (Title.Season candidateSeason : title.seasons) {
+            if (candidateSeason.number != targetSeason) continue;
+            for (Title.Episode candidate : candidateSeason.episodes) {
+                if (candidate.number == targetEpisode) return candidate;
+            }
+        }
+        for (KodikApi.Cut cut : cuts) {
+            for (Title.Season candidateSeason : cut.seasons) {
+                if (candidateSeason.number != targetSeason) continue;
+                for (Title.Episode candidate : candidateSeason.episodes) {
+                    if (candidate.number == targetEpisode) return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void applyRemotePlayback(int positionSec, boolean playing) {
+        if (player == null) return;
+        long targetMs = positionSec < 0 ? -1 : positionSec * 1000L;
+        if (targetMs >= 0 && !userSeeking && player.getDuration() > 0
+                && Math.abs(player.getCurrentPosition() - targetMs) > 4000) {
+            player.seekTo(Math.min(player.getDuration(), targetMs));
+        }
+        if (playing && !player.isPlaying()) player.play();
+        else if (!playing && player.isPlaying()) player.pause();
+    }
+
+    private String firstNonEmpty(String first, String second) {
+        if (first != null && !first.trim().isEmpty() && !"null".equalsIgnoreCase(first.trim())) return first.trim();
+        return second == null || second.trim().isEmpty() || "null".equalsIgnoreCase(second.trim()) ? "" : second.trim();
     }
 
     private String formatTime(long ms) {

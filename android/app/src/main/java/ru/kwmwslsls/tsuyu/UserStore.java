@@ -52,8 +52,61 @@ public final class UserStore {
                 added = true;
             }
             prefs(context).edit().putString("favorites", map.toString()).apply();
+            title.favorited = added;
             return added;
         } catch (Exception ignored) { return false; }
+    }
+
+    public static void addFavorite(Context context, Title title) {
+        if (title == null) return;
+        try {
+            JSONObject map = new JSONObject(prefs(context).getString("favorites", "{}"));
+            map.put(title.stableKey(), title.toJson());
+            title.favorited = true;
+            prefs(context).edit().putString("favorites", map.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    public static void removeFavorite(Context context, Title title) {
+        if (title == null) return;
+        try {
+            JSONObject map = new JSONObject(prefs(context).getString("favorites", "{}"));
+            map.remove(title.stableKey());
+            title.favorited = false;
+            prefs(context).edit().putString("favorites", map.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    public static void mergeFavorites(Context context, List<Title> remote) {
+        if (remote == null || remote.isEmpty()) return;
+        try {
+            JSONObject map = new JSONObject(prefs(context).getString("favorites", "{}"));
+            for (Title title : remote) if (title != null) {
+                title.favorited = true;
+                map.put(title.stableKey(), title.toJson());
+            }
+            prefs(context).edit().putString("favorites", map.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    public static void mergeHistoryEntry(Context context, Title title, int season, int episode,
+                                         int progressSec, int durationSec, int progressPercent,
+                                         boolean watched, String url) {
+        if (title == null) return;
+        try {
+            JSONObject map = new JSONObject(prefs(context).getString("history", "{}"));
+            JSONObject entry = title.toJson();
+            entry.put("progressSeason", Math.max(1, season));
+            entry.put("progressEpisode", Math.max(1, episode));
+            entry.put("progressSec", Math.max(0, progressSec));
+            entry.put("durationSec", Math.max(0, durationSec));
+            entry.put("progressPercent", Math.max(0, Math.min(100, progressPercent)));
+            entry.put("watched", watched);
+            entry.put("progressUrl", url == null ? "" : url);
+            entry.put("playedAt", System.currentTimeMillis());
+            map.put(title.stableKey(), entry);
+            prefs(context).edit().putString("history", map.toString()).apply();
+        } catch (Exception ignored) { }
     }
 
     public static void saveProgress(Context context, Title title, int season, int episode, String url) {
@@ -115,7 +168,29 @@ public final class UserStore {
     }
 
     public static void setApiBase(Context context, String value) {
-        prefs(context).edit().putString("site_api_base", value == null ? "" : value.trim()).apply();
+        String next = value == null ? "" : value.trim();
+        String previous = apiBase(context);
+        prefs(context).edit().putString("site_api_base", next).apply();
+        if (!previous.equals(next)) SiteApiClient.clearConnectionState(context);
+    }
+
+    public static String apiDisplayName(Context context) {
+        return prefs(context).getString("api_display_name", "").trim();
+    }
+
+    public static String apiUsername(Context context) {
+        return prefs(context).getString("api_username", "").trim();
+    }
+
+    public static void setApiUser(Context context, String displayName, String username) {
+        prefs(context).edit()
+                .putString("api_display_name", displayName == null ? "" : displayName.trim())
+                .putString("api_username", username == null ? "" : username.trim())
+                .apply();
+    }
+
+    public static void clearApiUser(Context context) {
+        prefs(context).edit().remove("api_display_name").remove("api_username").apply();
     }
 
     public static void clearHistory(Context context) {
