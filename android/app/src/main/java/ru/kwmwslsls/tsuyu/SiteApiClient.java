@@ -473,8 +473,9 @@ public final class SiteApiClient {
     }
 
     public static String imageProxy(Context context, String url) {
+        if (url == null) return "";
         String base = normalize(UserStore.apiBase(context));
-        if (base.isEmpty() || apiKind(context) == ApiKind.SITE_B || !url.startsWith("https://")) return url;
+        if (base.isEmpty() || apiKind(context) != ApiKind.SITE_A || !url.startsWith("https://")) return url;
         try {
             String host = new URL(url).getHost().toLowerCase(Locale.ROOT);
             for (String allowed : new String[]{"svc.cdn.yandex.net", "avatars.mds.yandex.net", "st.kp.yandex.net", "m.media-amazon.com", "static.tvmaze.com"}) {

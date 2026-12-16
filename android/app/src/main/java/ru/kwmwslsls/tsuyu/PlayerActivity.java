@@ -221,6 +221,7 @@ public final class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        android.util.Log.i("TSUYU", "PlayerActivity onResume");
         if (webView != null) webView.onResume();
         if (player != null && resumePlayback) player.play();
         if (player != null && player.isPlaying()) { main.removeCallbacks(historyTick); main.postDelayed(historyTick, 30000); }
@@ -229,6 +230,7 @@ public final class PlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        android.util.Log.i("TSUYU", "PlayerActivity onPause");
         main.removeCallbacks(historyTick);
         main.removeCallbacks(hideControlsTask);
         main.removeCallbacks(roomStateRefresh);
@@ -243,6 +245,7 @@ public final class PlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        android.util.Log.i("TSUYU", "PlayerActivity onDestroy");
         main.removeCallbacksAndMessages(null);
         if (roomStream != null) { roomStream.close(); roomStream = null; }
         stopWebView();

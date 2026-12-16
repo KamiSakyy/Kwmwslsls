@@ -7,7 +7,14 @@ adb logcat -c
 adb install -r "$apk"
 adb shell am start -W -n ru.kwmwslsls.tsuyu.v2/ru.kwmwslsls.tsuyu.MainActivity
 
-capture() { adb logcat -d -v brief > .scratch/smoke-logcat.txt || true; adb shell dumpsys activity activities > .scratch/smoke-activities.txt 2>&1 || true; }
+capture() {
+  adb logcat -b all -d -v brief > .scratch/smoke-logcat.txt || true
+  adb shell dumpsys activity activities > .scratch/smoke-activities.txt 2>&1 || true
+  adb shell dumpsys activity top > .scratch/smoke-top.txt 2>&1 || true
+  adb shell dumpsys window windows > .scratch/smoke-windows.txt 2>&1 || true
+  adb shell uiautomator dump /sdcard/tsuyu-window.xml >/dev/null 2>&1 || true
+  adb shell cat /sdcard/tsuyu-window.xml > .scratch/smoke-current-ui.xml 2>/dev/null || true
+}
 annotate() {
   local file="$1" pattern="$2" title="$3" limit="${4:-5}" context="${5:-0}" direction="${6:-head}" line safe
   [[ -f "$file" ]] || return 0
@@ -22,12 +29,14 @@ finish() {
   if (( status != 0 )); then
     annotate .scratch/smoke-logcat.txt 'FATAL EXCEPTION|Process: ru.kwmwslsls.tsuyu.v2|AndroidRuntime.*(ru.kwmwslsls|Caused by|FATAL|Exception)|Unable to find explicit activity|ClassNotFound|InflateException|INSTALL_FAILED' 'Android crash diagnostic' 5 4
     annotate .scratch/smoke-logcat.txt 'TSUYU.*(playback|Player|WebView|crash)' 'Android TSUYU diagnostic' 3 0 tail
+    annotate .scratch/smoke-logcat.txt 'ActivityManager.*ru.kwmwslsls|ActivityTaskManager.*ru.kwmwslsls' 'Android app activity diagnostic' 2 0 tail
     annotate .scratch/smoke-activities.txt 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity' 'Android activity diagnostic' 1 0 tail
     annotate .scratch/smoke-state.txt 'SMOKE' 'Android smoke state' 1 0 tail
+    annotate .scratch/smoke-windows.txt 'mCurrentFocus|mFocusedApp' 'Android window diagnostic' 1 0 tail
     python3 - <<'PYUI'
 import xml.etree.ElementTree as ET
 try:
- root=ET.parse('.scratch/smoke-ui.xml').getroot()
+ root=ET.parse('.scratch/smoke-current-ui.xml').getroot()
  for node in root.iter('node'):
   rid=node.get('resource-id','')
   if any(x in rid for x in ('detail_play','feed_card','player_title','player_source_hint')):
@@ -51,6 +60,7 @@ assert_activity() {
   echo "SMOKE: waiting for $name"
   for _ in $(seq 1 18); do
     if adb shell dumpsys activity activities | grep -E 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity' | grep -F "$name" >/dev/null && assert_alive; then return 0; fi
+    if [[ "$name" == *PlayerActivity ]] && adb shell dumpsys window windows | grep -F "$name" >/dev/null && assert_alive; then return 0; fi
     sleep 1
   done
   capture; echo "Activity not running: $name" >&2; echo "::error title=Android smoke::Activity not running: $name"; return 1
@@ -64,7 +74,7 @@ tap_id() {
     coords="$(python3 - "$id" <<'PY'
 import sys, xml.etree.ElementTree as ET
 try:
-    root=ET.parse('.scratch/smoke-ui.xml').getroot()
+    root=ET.parse('.scratch/smoke-current-ui.xml').getroot()
 except Exception:
     sys.exit(0)
 for node in root.iter('node'):

@@ -35,6 +35,7 @@ public final class ArtworkLoader {
             if (ready != null) ready.run();
             return;
         }
+        key = SiteApiClient.imageProxy(view.getContext(), key);
         GlideUrl url = new GlideUrl(key, new LazyHeaders.Builder()
                 .addHeader("User-Agent", "TSUYU-Android/1.1")
                 .addHeader("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")

@@ -87,6 +87,7 @@ public final class DetailActivity extends AppCompatActivity {
         favorite.setOnClickListener(v -> toggleFavorite(favorite));
         bookmarkButton = findViewById(R.id.detail_bookmark);
         bookmarkButton.setOnClickListener(v -> toggleFavorite(favorite));
+        bookmarkButton.setOnLongClickListener(v -> { showBookmarkCollections(); return true; });
         playButton = findViewById(R.id.detail_play);
         playButton.setOnClickListener(v -> startPlayback(null));
         likeButton = findViewById(R.id.detail_like);
@@ -537,6 +538,28 @@ public final class DetailActivity extends AppCompatActivity {
                 updateFavorite(imageButton);
             });
         });
+    }
+
+    private void showBookmarkCollections() {
+        if (!"siteB".equals(title.backend) || UserStore.apiBase(this).isEmpty()) { Ui.toast(this, "Коллекции доступны в API сайта B"); return; }
+        String[] labels = {"Смотрю", "Запланировано", "Просмотрено", "Удалить закладку"};
+        String[] collections = {"watching", "planned", "completed", ""};
+        new MaterialAlertDialogBuilder(this).setTitle("Коллекция").setItems(labels, (dialog, which) -> io.execute(() -> {
+            boolean ok = false;
+            try {
+                if (collections[which].isEmpty()) SiteApiClient.removeBookmark(this, title);
+                else SiteApiClient.setBookmark(this, title, collections[which]);
+                ok = true;
+            } catch (Exception ignored) { }
+            boolean success = ok;
+            main.post(() -> {
+                if (!success) { Ui.toast(this, "Не удалось обновить коллекцию"); return; }
+                if (collections[which].isEmpty()) UserStore.removeFavorite(this, title); else UserStore.addFavorite(this, title);
+                title.favorited = !collections[which].isEmpty();
+                updateFavorite(findViewById(R.id.detail_favorite));
+                Ui.toast(this, labels[which]);
+            });
+        })).show();
     }
 
     private void updateFavorite(ImageButton imageButton) {

@@ -904,6 +904,8 @@ public final class MainActivity extends AppCompatActivity {
         body.addView(Ui.sectionTitle(this, "Аккаунт и данные"));
         addSettingsRow(body, "Аккаунт", UserStore.apiUsername(this).isEmpty()
                 ? "Войти или создать аккаунт сайта" : "@" + UserStore.apiUsername(this) + " · управление входом", this::showAuthOptions);
+        if (SiteApiClient.apiKind(this) == SiteApiClient.ApiKind.SITE_A && !UserStore.apiUsername(this).isEmpty())
+            addSettingsRow(body, "Настройки аккаунта", "Имя, плеер по умолчанию и тема сайта", this::showProfileSettings);
         addSettingsRow(body, "Подключить сайт", UserStore.apiBase(this).trim().isEmpty()
                 ? "Настроить API-каталог" : UserStore.apiBase(this), this::showApiSettings);
         addSettingsRow(body, "Источники видео", "Проверить состояние API и плееров", this::showSourceHealth);
@@ -977,6 +979,38 @@ public final class MainActivity extends AppCompatActivity {
                 .setNeutralButton("Сменить аккаунт", (dialog, which) -> showLoginDialog())
                 .setPositiveButton("Выйти", (dialog, which) -> runLogout())
                 .show();
+    }
+
+    private void showProfileSettings() {
+        EditText name = authInput("Имя профиля", android.text.InputType.TYPE_CLASS_TEXT);
+        name.setText(UserStore.apiDisplayName(this));
+        String[] balancers = {"auto", "collaps", "veoveo", "kodik", "alloha", "turbo"};
+        String[] themes = {"vk2026", "classic"};
+        android.widget.Spinner balancer = new android.widget.Spinner(this);
+        android.widget.Spinner theme = new android.widget.Spinner(this);
+        balancer.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, balancers));
+        theme.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, themes));
+        LinearLayout fields = Ui.column(this); fields.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
+        fields.addView(name); fields.addView(balancer, authFieldLayout()); fields.addView(theme, authFieldLayout());
+        new MaterialAlertDialogBuilder(this).setTitle("Настройки аккаунта").setView(fields)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", (dialog, which) -> {
+                    String display = name.getText().toString().trim();
+                    String preferred = balancers[balancer.getSelectedItemPosition()];
+                    String uiTheme = themes[theme.getSelectedItemPosition()];
+                    io.execute(() -> {
+                        JSONObject response = null; String error = "Не удалось сохранить профиль";
+                        try { response = SiteApiClient.updateProfile(this, display, preferred, uiTheme); }
+                        catch (Exception e) { if (e.getMessage() != null) error = e.getMessage(); }
+                        JSONObject result = response; String message = error;
+                        main.post(() -> {
+                            if (result == null) { Ui.toast(this, message); return; }
+                            JSONObject user = result.optJSONObject("user");
+                            if (user != null) UserStore.setApiUser(this, user.optString("displayName", display), user.optString("username", UserStore.apiUsername(this)));
+                            Ui.toast(this, "Профиль сохранён"); renderProfile();
+                        });
+                    });
+                }).show();
     }
 
     private void showLoginDialog() {
