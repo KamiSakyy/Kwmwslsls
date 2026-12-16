@@ -23,5 +23,6 @@ android/keystore/
 # Scratch assets and parser/test environments
 .scratch/
 .venv/
+gradle-build.log
 __pycache__/
 *.pyc

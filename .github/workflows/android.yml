@@ -90,6 +90,17 @@ jobs:
               tail -n 220 ../gradle-build.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            matches="$(grep -E '(^FAILURE:|^What went wrong:|^> |^e: |error:|Exception|cannot find symbol|Could not resolve|was not found|No such property)' ../gradle-build.log | tail -n 25 || true)"
+            if [[ -n "$matches" ]]; then
+              while IFS= read -r line; do
+                safe="${line//'%'/'%25'}"
+                safe="${safe//$'\r'/'%0D'}"
+                safe="${safe//$'\n'/'%0A'}"
+                echo "::error title=Gradle release build::$safe"
+              done <<< "$matches"
+            else
+              echo '::error title=Gradle release build::Gradle failed without a matched diagnostic; inspect the job summary.'
+            fi
           fi
           exit "$result"
 
