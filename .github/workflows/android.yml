@@ -67,7 +67,32 @@ jobs:
 
       - name: Run Android unit tests
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace --console=plain :app:testDebugUnitTest
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain :app:testDebugUnitTest > ../gradle-test.log 2>&1
+          result=$?
+          cat ../gradle-test.log
+          if (( result != 0 )); then
+            {
+              echo '### Android unit tests failed'
+              echo '```text'
+              tail -n 180 ../gradle-test.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            matches="$(grep -E '(^FAILURE:|^What went wrong:|^> |^e: |error:|Exception|cannot find symbol|Could not resolve|was not found|No such property|symbol:|location:|required:|found:)' ../gradle-test.log | tail -n 40 || true)"
+            if [[ -n "$matches" ]]; then
+              while IFS= read -r line; do
+                safe="${line//'%'/'%25'}"
+                safe="${safe//$'\r'/'%0D'}"
+                safe="${safe//$'\n'/'%0A'}"
+                echo "::error title=Android unit tests::$safe"
+              done <<< "$matches"
+            else
+              echo '::error title=Android unit tests::Tests failed without a matched diagnostic; inspect the job summary.'
+            fi
+          fi
+          exit "$result"
 
       - name: Select install-compatible version
         id: version
