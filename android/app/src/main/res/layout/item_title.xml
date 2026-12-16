@@ -1,15 +1,17 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/title_card"
-    android:layout_width="144dp"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_card"
     android:clickable="true"
+    android:clipToOutline="true"
     android:focusable="true"
     android:foreground="?android:attr/selectableItemBackground"
     android:orientation="vertical"
     android:padding="5dp">
 
     <FrameLayout
+        android:id="@+id/card_media"
         android:layout_width="match_parent"
         android:layout_height="188dp">
 

@@ -32,6 +32,9 @@ import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
@@ -66,8 +69,14 @@ public final class PlayerActivity extends Activity {
     private final Runnable progressTick = new Runnable() {
         @Override public void run() {
             updateProgress();
-            main.postDelayed(this, 500);
+            if (player != null && player.isPlaying()) main.postDelayed(this, 1000);
         }
+    };
+    private final Runnable hideDirectControls = () -> {
+        if (player == null || !player.isPlaying() || directControls == null) return;
+        directControls.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+            if (player != null && player.isPlaying()) directControls.setVisibility(View.GONE);
+        }).start();
     };
     private final Runnable roomStateRefresh = new Runnable() {
         @Override public void run() {
@@ -80,6 +89,9 @@ public final class PlayerActivity extends Activity {
 
     private Title title;
     private String sourceUrl = "";
+    private String detectedStreamUrl = "";
+    private String detectedStreamLabel = "";
+    private String pendingDownloadUrl = "";
     private String sourceName = "Источник";
     private String episodeName = "";
     private String roomCode = "";
@@ -106,6 +118,7 @@ public final class PlayerActivity extends Activity {
     private TextView playerTitle;
     private TextView playerSubtitle;
     private TextView sourceHint;
+    private TextView detectedStreamButton;
     private TextView voiceButton;
     private TextView qualityButton;
     private TextView downloadButton;
@@ -120,6 +133,7 @@ public final class PlayerActivity extends Activity {
     private WebChromeClient.CustomViewCallback providerFullscreenCallback;
     private View fullscreenExitButton;
     private int pendingDownloadRequest;
+    private int streamDetectionGeneration;
     private int roomSyncGeneration;
     private SiteApiClient.RoomStream roomStream;
     private ScaleGestureDetector scaleGestureDetector;
@@ -130,8 +144,7 @@ public final class PlayerActivity extends Activity {
         super.onCreate(state);
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(true);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
         try {
             title = Title.fromJson(new JSONObject(getIntent().getStringExtra(EXTRA_TITLE) == null
                     ? "{}" : getIntent().getStringExtra(EXTRA_TITLE)));
@@ -147,7 +160,9 @@ public final class PlayerActivity extends Activity {
         if (roomCode == null) roomCode = "";
         offlinePlayback = getIntent().getBooleanExtra(EXTRA_OFFLINE, false);
         setContentView(R.layout.activity_player);
+        constrainWideLayout();
         bindViews();
+        playerSurface.post(this::adjustPlayerSurface);
         scaleGestureDetector = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(ScaleGestureDetector detector) {
                 if (!isDirect || playerView == null) return false;
@@ -187,15 +202,21 @@ public final class PlayerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         main.removeCallbacks(progressTick);
-        main.post(progressTick);
         if (webView != null) webView.onResume();
-        if (player != null) player.play();
+        if (player != null) {
+            player.play();
+            setKeepScreenOn(player.isPlaying());
+            if (player.isPlaying()) main.post(progressTick);
+        }
+        if (fullscreen || providerFullscreenView != null) setImmersiveMode(true);
         connectRoomSync();
     }
 
     @Override
     protected void onPause() {
         main.removeCallbacks(progressTick);
+        main.removeCallbacks(hideDirectControls);
+        setKeepScreenOn(false);
         main.removeCallbacks(roomStateRefresh);
         if (roomStream != null) { roomStream.close(); roomStream = null; }
         saveRemoteHistory(false);
@@ -208,11 +229,20 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         main.removeCallbacks(progressTick);
+        main.removeCallbacks(hideDirectControls);
         main.removeCallbacks(roomStateRefresh);
         if (roomStream != null) { roomStream.close(); roomStream = null; }
         if (player != null) {
             player.release();
             player = null;
+        }
+        if (providerFullscreenView != null) {
+            ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+            decor.removeView(providerFullscreenView);
+            providerFullscreenView = null;
+            WebChromeClient.CustomViewCallback callback = providerFullscreenCallback;
+            providerFullscreenCallback = null;
+            if (callback != null) callback.onCustomViewHidden();
         }
         if (webView != null) {
             webView.stopLoading();
@@ -240,11 +270,36 @@ public final class PlayerActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
+        constrainWideLayout();
         if (fullscreen && providerFullscreenView == null) {
             ViewGroup.LayoutParams lp = playerSurface.getLayoutParams();
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
             playerSurface.setLayoutParams(lp);
+            if (playerView != null) {
+                FrameLayout.LayoutParams videoLp = (FrameLayout.LayoutParams) playerView.getLayoutParams();
+                videoLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                videoLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                videoLp.gravity = Gravity.CENTER;
+                playerView.setLayoutParams(videoLp);
+            }
+        } else {
+            adjustPlayerSurface();
         }
+    }
+
+    private void constrainWideLayout() {
+        View root = findViewById(R.id.player_root);
+        if (root == null || !(root.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) root.getLayoutParams();
+        if (getResources().getConfiguration().screenWidthDp >= 600) {
+            params.width = Math.min(getResources().getDimensionPixelSize(R.dimen.tablet_page_max_width),
+                    getResources().getDisplayMetrics().widthPixels);
+            params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        } else {
+            params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        }
+        root.setLayoutParams(params);
     }
 
     private void bindViews() {
@@ -256,6 +311,7 @@ public final class PlayerActivity extends Activity {
         playerTitle = findViewById(R.id.player_title);
         playerSubtitle = findViewById(R.id.player_subtitle);
         sourceHint = findViewById(R.id.player_source_hint);
+        detectedStreamButton = findViewById(R.id.player_detected_stream);
         voiceButton = findViewById(R.id.player_voice);
         qualityButton = findViewById(R.id.player_quality);
         downloadButton = findViewById(R.id.player_download);
@@ -270,12 +326,16 @@ public final class PlayerActivity extends Activity {
                 + (episodeName.trim().isEmpty() ? "" : " · " + episodeName));
         findViewById(R.id.player_back).setOnClickListener(v -> finish());
         findViewById(R.id.player_fullscreen).setOnClickListener(v -> enterFullscreen());
-        voiceButton.setOnClickListener(v -> showAudioOptions());
-        qualityButton.setOnClickListener(v -> showQualityOptions());
-        downloadButton.setOnClickListener(v -> requestDownload());
-        findViewById(R.id.seek_back).setOnClickListener(v -> seekBy(-10_000));
-        findViewById(R.id.seek_forward).setOnClickListener(v -> seekBy(10_000));
-        playPause.setOnClickListener(v -> togglePlayback());
+        detectedStreamButton.setOnClickListener(v -> { Ui.tap(v); openDetectedStream(); });
+        View.OnClickListener controlsToggle = v -> toggleDirectControls();
+        playerSurface.setOnClickListener(controlsToggle);
+        playerView.setOnClickListener(controlsToggle);
+        voiceButton.setOnClickListener(v -> { Ui.tap(v); showAudioOptions(); });
+        qualityButton.setOnClickListener(v -> { Ui.tap(v); showQualityOptions(); });
+        downloadButton.setOnClickListener(v -> { Ui.tap(v); requestDownload(); });
+        findViewById(R.id.seek_back).setOnClickListener(v -> { Ui.tap(v); seekBy(-10_000); });
+        findViewById(R.id.seek_forward).setOnClickListener(v -> { Ui.tap(v); seekBy(10_000); });
+        playPause.setOnClickListener(v -> { Ui.tap(v); togglePlayback(); });
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (fromUser && player != null && player.getDuration() > 0) {
@@ -291,6 +351,94 @@ public final class PlayerActivity extends Activity {
                 userSeeking = false;
             }
         });
+        detectedStreamButton.setVisibility(View.GONE);
+        setDownloadState();
+    }
+
+    private void adjustPlayerSurface() {
+        if (playerSurface == null || fullscreen || providerFullscreenView != null) return;
+        playerSurface.post(() -> {
+            if (playerSurface == null || fullscreen || providerFullscreenView != null) return;
+            int width = playerSurface.getWidth();
+            if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+            int height = Math.round(width * 9f / 16f);
+            boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+            if (landscape) {
+                View root = findViewById(R.id.player_root);
+                int rootHeight = root == null ? 0 : root.getHeight();
+                if (rootHeight <= 0) rootHeight = getResources().getDisplayMetrics().heightPixels;
+                height = Math.min(height, Math.round(rootHeight * 0.58f));
+            }
+            height = Math.max(Ui.dp(this, 168), height);
+            ViewGroup.LayoutParams surfaceLp = playerSurface.getLayoutParams();
+            surfaceLp.height = height;
+            playerSurface.setLayoutParams(surfaceLp);
+            if (playerView != null) {
+                FrameLayout.LayoutParams videoLp = (FrameLayout.LayoutParams) playerView.getLayoutParams();
+                videoLp.width = landscape ? Math.min(width, Math.round(height * 16f / 9f))
+                        : ViewGroup.LayoutParams.MATCH_PARENT;
+                videoLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                videoLp.gravity = Gravity.CENTER;
+                playerView.setLayoutParams(videoLp);
+            }
+        });
+    }
+
+    private void setKeepScreenOn(boolean keep) {
+        if (keep) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void setImmersiveMode(boolean immersive) {
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
+                getWindow(), getWindow().getDecorView());
+        if (immersive) {
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());
+        }
+    }
+
+    private void toggleDirectControls() {
+        if (!isDirect || directControls == null) return;
+        if (directControls.getVisibility() == View.VISIBLE && player != null && player.isPlaying()) {
+            main.removeCallbacks(hideDirectControls);
+            directControls.animate().alpha(0f).setDuration(160)
+                    .withEndAction(() -> directControls.setVisibility(View.GONE)).start();
+        } else {
+            showDirectControls();
+        }
+    }
+
+    private void showDirectControls() {
+        if (directControls == null) return;
+        main.removeCallbacks(hideDirectControls);
+        directControls.setVisibility(View.VISIBLE);
+        directControls.animate().alpha(1f).setDuration(150).start();
+        if (player != null && player.isPlaying()) main.postDelayed(hideDirectControls, 3200);
+    }
+
+    private void openDetectedStream() {
+        String detected = detectedStreamUrl;
+        String label = detectedStreamLabel;
+        if (!DownloadCenter.isDirectMediaUrl(detected)) return;
+        detectedStreamUrl = "";
+        detectedStreamLabel = "";
+        loadSource(detected, "Найденный " + (label.isEmpty() ? "поток" : label));
+        UserStore.saveProgress(this, title, season, episode, detected);
+    }
+
+    private void onStreamDetected(WebView sourceView, int generation, StreamSniffer.Stream stream) {
+        if (isFinishing() || sourceView != webView || generation != streamDetectionGeneration || isDirect) return;
+        StreamSniffer.Stream current = StreamSniffer.inspect(detectedStreamUrl);
+        if (current != null && current.priority() >= stream.priority()) return;
+        detectedStreamUrl = stream.url;
+        detectedStreamLabel = stream.label();
+        detectedStreamButton.setText("Открыть " + stream.label() + " в TSUYU");
+        detectedStreamButton.setVisibility(View.VISIBLE);
+        sourceHint.setText("В iframe найден " + stream.label()
+                + ". Можно открыть встроенным плеером или поставить на загрузку, если источник это разрешает.");
         setDownloadState();
     }
 
@@ -308,6 +456,11 @@ public final class PlayerActivity extends Activity {
         }
         sourceUrl = url;
         sourceName = label == null || label.trim().isEmpty() ? "Источник" : label;
+        streamDetectionGeneration++;
+        detectedStreamUrl = "";
+        detectedStreamLabel = "";
+        detectedStreamButton.setVisibility(View.GONE);
+        main.removeCallbacks(hideDirectControls);
         boolean direct = DownloadCenter.isDirectMediaUrl(url);
         isDirect = direct;
         playerTitle.setText(title.title);
@@ -320,6 +473,7 @@ public final class PlayerActivity extends Activity {
         if (direct) {
             stopWebView();
             directControls.setVisibility(View.VISIBLE);
+            directControls.setAlpha(1f);
             playerView.setVisibility(View.VISIBLE);
             zoom = 1f;
             playerView.setScaleX(1f);
@@ -338,6 +492,7 @@ public final class PlayerActivity extends Activity {
             qualityButton.setText("▣   Источник");
         }
         setDownloadState();
+        adjustPlayerSurface();
     }
 
     private void createDirectPlayer(String url) {
@@ -352,19 +507,35 @@ public final class PlayerActivity extends Activity {
             playerView.setPlayer(player);
             player.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int state) {
-                    if (state == Player.STATE_READY) loading.setVisibility(View.GONE);
+                    if (state == Player.STATE_READY) {
+                        loading.setVisibility(View.GONE);
+                        adjustPlayerSurface();
+                    }
                     if (state == Player.STATE_ENDED) {
                         playPause.setText("▶");
                         saveRemoteHistory(true);
                         syncRoomState(false);
+                        showDirectControls();
                     }
                     updateProgress();
                 }
                 @Override public void onIsPlayingChanged(boolean playing) {
                     playPause.setText(playing ? "Ⅱ" : "▶");
+                    setKeepScreenOn(playing);
+                    main.removeCallbacks(progressTick);
+                    main.removeCallbacks(hideDirectControls);
+                    if (playing) {
+                        main.post(progressTick);
+                        main.postDelayed(hideDirectControls, 3200);
+                    } else {
+                        showDirectControls();
+                    }
                 }
                 @Override public void onPlayerError(androidx.media3.common.PlaybackException error) {
                     loading.setVisibility(View.GONE);
+                    setKeepScreenOn(false);
+                    main.removeCallbacks(progressTick);
+                    showDirectControls();
                     Ui.toast(PlayerActivity.this, "Не удалось воспроизвести поток");
                 }
             });
@@ -378,6 +549,9 @@ public final class PlayerActivity extends Activity {
     }
 
     private void releasePlayer() {
+        main.removeCallbacks(progressTick);
+        main.removeCallbacks(hideDirectControls);
+        setKeepScreenOn(false);
         if (player != null) {
             player.release();
             player = null;
@@ -402,9 +576,17 @@ public final class PlayerActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
+        final int detectionGeneration = streamDetectionGeneration;
+        final WebView sourceWebView = webView;
         webView.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !isSafeHttpUrl(request.getUrl().toString());
+            }
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(
+                    WebView view, WebResourceRequest request) {
+                StreamSniffer.Stream stream = StreamSniffer.inspect(request.getUrl().toString());
+                if (stream != null) main.post(() -> onStreamDetected(view, detectionGeneration, stream));
+                return null;
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 loading.setVisibility(View.VISIBLE);
@@ -429,6 +611,10 @@ public final class PlayerActivity extends Activity {
                 return false;
             }
         });
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            StreamSniffer.Stream stream = StreamSniffer.inspect(url);
+            if (stream != null) main.post(() -> onStreamDetected(sourceWebView, detectionGeneration, stream));
+        });
         playerSurface.addView(webView, 0, new FrameLayout.LayoutParams(-1, -1));
         webView.loadUrl(url);
     }
@@ -446,7 +632,8 @@ public final class PlayerActivity extends Activity {
         try {
             Uri uri = Uri.parse(raw);
             String scheme = uri.getScheme();
-            return "https".equalsIgnoreCase(scheme) && uri.getHost() != null;
+            return "https".equalsIgnoreCase(scheme) && uri.getHost() != null
+                    && uri.getUserInfo() == null;
         } catch (Exception ignored) { return false; }
     }
 
@@ -622,7 +809,6 @@ public final class PlayerActivity extends Activity {
     private void seekBy(long delta) {
         if (player == null || player.getDuration() <= 0) return;
         player.seekTo(Math.max(0, Math.min(player.getDuration(), player.getCurrentPosition() + delta)));
-        Ui.tap(findViewById(R.id.player_surface));
         updateProgress();
         syncRoomState(player.isPlaying());
     }
@@ -816,25 +1002,36 @@ public final class PlayerActivity extends Activity {
                 : String.format(Locale.ROOT, "%02d:%02d", m, s);
     }
 
+    private String downloadableUrl() {
+        if (DownloadCenter.isDirectMediaUrl(sourceUrl)) return sourceUrl;
+        return DownloadCenter.isDirectMediaUrl(detectedStreamUrl) ? detectedStreamUrl : "";
+    }
+
     private void requestDownload() {
-        if (!DownloadCenter.isDirectMediaUrl(sourceUrl)) {
+        String mediaUrl = downloadableUrl();
+        if (mediaUrl.isEmpty()) {
             new AlertDialog.Builder(this)
-                    .setTitle("Источник не отдаёт файл")
-                    .setMessage("Скачать можно только прямую MP4/HLS/DASH-ссылку, которую разрешает источник. Встроенные iframe-страницы не скачиваются.")
+                    .setTitle("Поток не найден")
+                    .setMessage("TSUYU распознаёт прямые HTTPS-ссылки MP4, HLS и DASH, в том числе из iframe. Если плеер использует DRM, MediaSource Extensions, сегменты без манифеста или доступ только по сессионным данным, скачать его нельзя — защита и ограничения источника не обходятся.")
                     .setPositiveButton("Понятно", null).show();
             return;
         }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             pendingDownloadRequest = 1;
+            pendingDownloadUrl = mediaUrl;
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
             return;
         }
-        enqueueDownload();
+        enqueueDownload(mediaUrl);
     }
 
-    private void enqueueDownload() {
+    private void enqueueDownload(String mediaUrl) {
+        if (!DownloadCenter.isDirectMediaUrl(mediaUrl)) {
+            Ui.toast(this, "Ссылка источника больше недоступна");
+            return;
+        }
         try {
-            DownloadCenter.enqueue(this, title, sourceUrl, season, episode);
+            DownloadCenter.enqueue(this, title, mediaUrl, season, episode);
             Ui.toast(this, "Добавлено в загрузки");
         } catch (Exception error) {
             Ui.toast(this, "Источник не разрешил офлайн-загрузку");
@@ -846,37 +1043,48 @@ public final class PlayerActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_NOTIFICATIONS && pendingDownloadRequest == 1) {
             pendingDownloadRequest = 0;
-            enqueueDownload();
+            String mediaUrl = pendingDownloadUrl;
+            pendingDownloadUrl = "";
+            enqueueDownload(mediaUrl);
         }
     }
 
     private void setDownloadState() {
         if (downloadButton == null) return;
-        boolean direct = DownloadCenter.isDirectMediaUrl(sourceUrl);
-        downloadButton.setText(direct ? "↓" : "⋯");
-        downloadButton.setAlpha(direct ? 1f : 0.65f);
-        downloadButton.setContentDescription(direct ? "Скачать для офлайн-просмотра" : "Для этого источника скачивание недоступно");
+        boolean available = !downloadableUrl().isEmpty();
+        downloadButton.setText(available ? "↓" : "⋯");
+        downloadButton.setEnabled(available);
+        downloadButton.setAlpha(available ? 1f : 0.58f);
+        downloadButton.setContentDescription(available ? "Скачать доступный поток для офлайн-просмотра"
+                : "Для этого источника скачивание недоступно");
     }
 
     private void enterFullscreen() {
         if (fullscreen) return;
         fullscreen = true;
         infoScroll.setVisibility(View.GONE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        setImmersiveMode(true);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         ViewGroup.LayoutParams lp = playerSurface.getLayoutParams();
         lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
         playerSurface.setLayoutParams(lp);
+        if (playerView != null) {
+            FrameLayout.LayoutParams videoLp = (FrameLayout.LayoutParams) playerView.getLayoutParams();
+            videoLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            videoLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            videoLp.gravity = Gravity.CENTER;
+            playerView.setLayoutParams(videoLp);
+        }
+        if (isDirect) showDirectControls();
         TextView exitButton = Ui.button(this, "×", false);
         fullscreenExitButton = exitButton;
         exitButton.setTextSize(22);
         exitButton.setPadding(0, 0, 0, 0);
-        exitButton.setBackground(Ui.shape(0xAA101318, 20, this));
+        exitButton.setBackground(Ui.rippleBackground(Ui.shape(0xAA101318, 20, this), 20, this));
         FrameLayout.LayoutParams exitLp = new FrameLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42), Gravity.TOP | Gravity.START);
         exitLp.setMargins(Ui.dp(this, 12), Ui.dp(this, 12), 0, 0);
         playerSurface.addView(fullscreenExitButton, exitLp);
-        fullscreenExitButton.setOnClickListener(v -> exitFullscreen());
+        fullscreenExitButton.setOnClickListener(v -> { Ui.tap(v); exitFullscreen(); });
     }
 
     private void exitFullscreen() {
@@ -887,11 +1095,10 @@ public final class PlayerActivity extends Activity {
             fullscreenExitButton = null;
         }
         infoScroll.setVisibility(View.VISIBLE);
-        getWindow().getDecorView().setSystemUiVisibility(0);
+        setImmersiveMode(false);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-        ViewGroup.LayoutParams lp = playerSurface.getLayoutParams();
-        lp.height = Ui.dp(this, 226);
-        playerSurface.setLayoutParams(lp);
+        adjustPlayerSurface();
+        if (player != null && player.isPlaying()) main.postDelayed(hideDirectControls, 3200);
     }
 
     private void showProviderFullscreen(View view, WebChromeClient.CustomViewCallback callback) {
@@ -905,8 +1112,8 @@ public final class PlayerActivity extends Activity {
         decor.addView(view, new ViewGroup.LayoutParams(-1, -1));
         infoScroll.setVisibility(View.GONE);
         playerSurface.setVisibility(View.GONE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        setKeepScreenOn(true);
+        setImmersiveMode(true);
     }
 
     private void hideProviderFullscreen() {
@@ -918,6 +1125,8 @@ public final class PlayerActivity extends Activity {
         providerFullscreenCallback = null;
         infoScroll.setVisibility(View.VISIBLE);
         playerSurface.setVisibility(View.VISIBLE);
-        getWindow().getDecorView().setSystemUiVisibility(0);
+        setKeepScreenOn(false);
+        setImmersiveMode(false);
+        adjustPlayerSurface();
     }
 }

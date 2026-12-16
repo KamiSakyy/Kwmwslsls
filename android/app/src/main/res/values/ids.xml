@@ -1,0 +1,4 @@
+<resources>
+    <item name="ui_scale_x_spring" type="id" />
+    <item name="ui_scale_y_spring" type="id" />
+</resources>

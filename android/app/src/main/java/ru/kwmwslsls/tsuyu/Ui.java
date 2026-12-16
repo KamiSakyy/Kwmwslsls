@@ -1,15 +1,24 @@
 package ru.kwmwslsls.tsuyu;
 
+import android.animation.Animator;
+import android.animation.AnimatorInflater;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
 
 public final class Ui {
     public static final int BG = Color.rgb(8, 10, 13);
@@ -32,8 +41,7 @@ public final class Ui {
         view.setTextSize(size);
         view.setTextColor(color);
         view.setIncludeFontPadding(false);
-        view.setTypeface(Typeface.create("sans-serif", medium ? Typeface.NORMAL : Typeface.NORMAL));
-        if (medium) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        view.setTypeface(Typeface.create(medium ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         return view;
     }
 
@@ -50,11 +58,15 @@ public final class Ui {
         return d;
     }
 
+    public static Drawable rippleBackground(Drawable content, float radiusDp, Context c) {
+        return new RippleDrawable(ColorStateList.valueOf(0x26FFFFFF), content, shape(Color.WHITE, radiusDp, c));
+    }
+
     public static TextView chip(Context c, String label, boolean selected) {
         TextView chip = text(c, label, 12, selected ? WHITE : SECONDARY, true);
         chip.setGravity(android.view.Gravity.CENTER);
         chip.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
-        chip.setBackground(strokeShape(selected ? BLUE : RAISED, 18, selected ? BLUE : LINE, c));
+        chip.setBackground(rippleBackground(strokeShape(selected ? BLUE : RAISED, 12, selected ? BLUE : LINE, c), 12, c));
         chip.setClickable(true);
         chip.setFocusable(true);
         return chip;
@@ -64,7 +76,7 @@ public final class Ui {
         TextView button = text(c, label, 13, WHITE, true);
         button.setGravity(android.view.Gravity.CENTER);
         button.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
-        button.setBackground(strokeShape(primary ? BLUE : RAISED, 10, primary ? BLUE : LINE, c));
+        button.setBackground(rippleBackground(strokeShape(primary ? BLUE : RAISED, 10, primary ? BLUE : LINE, c), 10, c));
         button.setClickable(true);
         button.setFocusable(true);
         return button;
@@ -98,8 +110,46 @@ public final class Ui {
         }
     }
 
+    public static void animateEntrance(View view, long delayMs) {
+        if (view == null) return;
+        view.setAlpha(0f);
+        view.setScaleX(0.94f);
+        view.setScaleY(0.94f);
+        Animator animator = AnimatorInflater.loadAnimator(view.getContext(), R.animator.card_entrance);
+        animator.setTarget(view);
+        animator.setStartDelay(Math.max(0, delayMs));
+        animator.start();
+    }
+
     public static void tap(View view) {
-        if (view != null) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        if (view == null) return;
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        view.animate().cancel();
+        cancelSpring(view, R.id.ui_scale_x_spring);
+        cancelSpring(view, R.id.ui_scale_y_spring);
+        view.setScaleX(0.93f);
+        view.setScaleY(0.93f);
+        SpringForce force = new SpringForce(1f)
+                .setDampingRatio(SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY)
+                .setStiffness(SpringForce.STIFFNESS_MEDIUM);
+        SpringAnimation x = new SpringAnimation(view, DynamicAnimation.SCALE_X, 1f);
+        x.setSpring(force);
+        SpringAnimation y = new SpringAnimation(view, DynamicAnimation.SCALE_Y, 1f);
+        y.setSpring(new SpringForce(1f)
+                .setDampingRatio(SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY)
+                .setStiffness(SpringForce.STIFFNESS_MEDIUM));
+        view.setTag(R.id.ui_scale_x_spring, x);
+        view.setTag(R.id.ui_scale_y_spring, y);
+        x.start();
+        y.start();
+    }
+
+    private static void cancelSpring(View view, int tagId) {
+        Object tagged = view.getTag(tagId);
+        if (tagged instanceof SpringAnimation) {
+            ((SpringAnimation) tagged).cancel();
+            view.setTag(tagId, null);
+        }
     }
 
     public static void toast(Context c, String message) {

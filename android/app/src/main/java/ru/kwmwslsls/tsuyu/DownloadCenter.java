@@ -2,6 +2,8 @@ package ru.kwmwslsls.tsuyu;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.StatFs;
 
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -26,17 +28,47 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DownloadCenter {
     private static final String CACHE_DIR = "offline_media3";
+    public static final long MAX_OFFLINE_STORAGE_BYTES = 4L * 1024L * 1024L * 1024L;
     private static volatile DownloadManager manager;
     private static volatile Cache cache;
     private static volatile DataSource.Factory playerDataSource;
+    private static volatile Handler cachePolicyHandler;
     private static StandaloneDatabaseProvider databaseProvider;
+    private static final LinkedHashMap<String, Download> DOWNLOAD_SNAPSHOT = new LinkedHashMap<>();
+    private static final LinkedHashMap<String, Long> CACHE_REMOVALS_PENDING = new LinkedHashMap<>();
     private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newFixedThreadPool(2);
+    private static final ExecutorService CACHE_POLICY_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final AtomicBoolean CACHE_TRIM_SCHEDULED = new AtomicBoolean();
+    private static final DownloadManager.Listener CACHE_POLICY_LISTENER = new DownloadManager.Listener() {
+        @Override public void onInitialized(DownloadManager downloadManager) {
+            refreshDownloadSnapshot(downloadManager);
+            scheduleCacheLimitEnforcement(downloadManager);
+        }
+        @Override public void onDownloadChanged(DownloadManager downloadManager, Download download, Exception error) {
+            synchronized (DOWNLOAD_SNAPSHOT) {
+                DOWNLOAD_SNAPSHOT.put(download.request.id, download);
+            }
+            scheduleCacheLimitEnforcement(downloadManager);
+        }
+        @Override public void onDownloadRemoved(DownloadManager downloadManager, Download download) {
+            synchronized (DOWNLOAD_SNAPSHOT) {
+                DOWNLOAD_SNAPSHOT.remove(download.request.id);
+            }
+            synchronized (CACHE_REMOVALS_PENDING) {
+                CACHE_REMOVALS_PENDING.remove(download.request.id);
+            }
+            scheduleCacheLimitEnforcement(downloadManager);
+        }
+    };
 
     private DownloadCenter() { }
 
@@ -44,11 +76,18 @@ public final class DownloadCenter {
         if (manager != null) return manager;
         Context app = context.getApplicationContext();
         databaseProvider = new StandaloneDatabaseProvider(app);
+        // Keep this durable store free of span-level LRU eviction: that can leave a completed
+        // DownloadIndex entry pointing at missing media. Instead, enforce the 4 GiB policy by
+        // removing whole oldest downloads through DownloadManager when the quota is exceeded.
+        // The player datasource is read-only; only explicit offline requests write to this cache.
         cache = new SimpleCache(new File(app.getFilesDir(), CACHE_DIR), new NoOpCacheEvictor(), databaseProvider);
         DefaultHttpDataSource.Factory upstream = httpFactory();
         manager = new DownloadManager(app, databaseProvider, cache, upstream, DOWNLOAD_EXECUTOR);
-        manager.setMaxParallelDownloads(2);
+        cachePolicyHandler = new Handler(manager.getApplicationLooper());
+        manager.setMaxParallelDownloads(1);
         manager.setMinRetryCount(3);
+        manager.addListener(CACHE_POLICY_LISTENER);
+        if (manager.isInitialized()) refreshDownloadSnapshot(manager);
         manager.resumeDownloads();
         return manager;
     }
@@ -70,11 +109,11 @@ public final class DownloadCenter {
     }
 
     public static DownloadRequest buildRequest(Title title, String url, int season, int episode) throws Exception {
-        if (!isDirectMediaUrl(url)) throw new IllegalArgumentException("Источник не отдаёт прямой MP4/HLS-файл");
+        StreamSniffer.Stream stream = StreamSniffer.inspect(url);
+        if (stream == null) throw new IllegalArgumentException("Источник не отдаёт прямую MP4/HLS/DASH-ссылку");
         String id = "tsuyu-" + sha256(title.stableKey() + "|" + season + "|" + episode + "|" + url).substring(0, 32);
-        String lower = url.toLowerCase();
-        String mime = lower.contains(".m3u8") ? MimeTypes.APPLICATION_M3U8
-                : lower.contains(".mpd") ? MimeTypes.APPLICATION_MPD : MimeTypes.VIDEO_MP4;
+        String mime = stream.type == StreamSniffer.Type.HLS ? MimeTypes.APPLICATION_M3U8
+                : stream.type == StreamSniffer.Type.DASH ? MimeTypes.APPLICATION_MPD : MimeTypes.VIDEO_MP4;
         JSONObject metadata = new JSONObject();
         metadata.put("title", title.title);
         metadata.put("titleJson", title.toJson().toString());
@@ -93,12 +132,118 @@ public final class DownloadCenter {
     }
 
     public static boolean isDirectMediaUrl(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return false;
-        Uri uri = Uri.parse(raw);
-        if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
-        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase();
-        return path.endsWith(".mp4") || path.endsWith(".m3u8") || path.endsWith(".mpd")
-                || path.endsWith(".m4v") || path.endsWith(".webm") || path.endsWith(".mkv");
+        return StreamSniffer.inspect(raw) != null;
+    }
+
+    public static long cacheBytes(Context context) {
+        manager(context);
+        return currentCacheBytes();
+    }
+
+    private static long currentCacheBytes() {
+        Cache current = cache;
+        return current == null ? 0L : Math.max(0L, current.getCacheSpace());
+    }
+
+    private static void refreshDownloadSnapshot(DownloadManager owner) {
+        List<Download> loaded = new ArrayList<>();
+        DownloadCursor cursor = null;
+        try {
+            cursor = owner.getDownloadIndex().getDownloads();
+            while (cursor.moveToNext()) loaded.add(cursor.getDownload());
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        synchronized (DOWNLOAD_SNAPSHOT) {
+            DOWNLOAD_SNAPSHOT.clear();
+            for (Download item : loaded) DOWNLOAD_SNAPSHOT.put(item.request.id, item);
+        }
+    }
+
+    private static void clearPendingCacheRemovals(List<String> ids) {
+        synchronized (CACHE_REMOVALS_PENDING) {
+            for (String id : ids) CACHE_REMOVALS_PENDING.remove(id);
+        }
+    }
+
+    private static void scheduleCacheLimitEnforcement(DownloadManager owner) {
+        if (currentCacheBytes() <= MAX_OFFLINE_STORAGE_BYTES
+                || !CACHE_TRIM_SCHEDULED.compareAndSet(false, true)) return;
+        try {
+            CACHE_POLICY_EXECUTOR.execute(() -> {
+                try {
+                    List<Download> entries;
+                    synchronized (DOWNLOAD_SNAPSHOT) {
+                        entries = new ArrayList<>(DOWNLOAD_SNAPSHOT.values());
+                    }
+                    entries.sort(Comparator.comparingLong((Download item) -> item.updateTimeMs));
+                    long pendingBytes = 0L;
+                    synchronized (CACHE_REMOVALS_PENDING) {
+                        for (long bytes : CACHE_REMOVALS_PENDING.values()) pendingBytes += Math.max(0L, bytes);
+                    }
+                    long projectedBytes = Math.max(0L, currentCacheBytes() - pendingBytes);
+                    List<String> removeIds = new ArrayList<>();
+                    for (Download item : entries) {
+                        if (projectedBytes <= MAX_OFFLINE_STORAGE_BYTES) break;
+                        if (item.state != Download.STATE_COMPLETED && item.state != Download.STATE_FAILED) continue;
+                        long bytes = Math.max(0L, item.getBytesDownloaded());
+                        if (bytes == 0L) continue;
+                        synchronized (CACHE_REMOVALS_PENDING) {
+                            if (CACHE_REMOVALS_PENDING.containsKey(item.request.id)) continue;
+                            CACHE_REMOVALS_PENDING.put(item.request.id, bytes);
+                        }
+                        removeIds.add(item.request.id);
+                        projectedBytes = Math.max(0L, projectedBytes - bytes);
+                    }
+                    if (projectedBytes > MAX_OFFLINE_STORAGE_BYTES) {
+                        for (Download item : entries) {
+                            if (projectedBytes <= MAX_OFFLINE_STORAGE_BYTES) break;
+                            if (item.state != Download.STATE_DOWNLOADING && item.state != Download.STATE_STOPPED) continue;
+                            long bytes = Math.max(0L, item.getBytesDownloaded());
+                            if (bytes == 0L) continue;
+                            synchronized (CACHE_REMOVALS_PENDING) {
+                                if (CACHE_REMOVALS_PENDING.containsKey(item.request.id)) continue;
+                                CACHE_REMOVALS_PENDING.put(item.request.id, bytes);
+                            }
+                            removeIds.add(item.request.id);
+                            projectedBytes = Math.max(0L, projectedBytes - bytes);
+                        }
+                    }
+                    Handler applicationHandler = cachePolicyHandler;
+                    if (applicationHandler == null) {
+                        clearPendingCacheRemovals(removeIds);
+                        CACHE_TRIM_SCHEDULED.set(false);
+                        return;
+                    }
+                    boolean posted = applicationHandler.post(() -> {
+                        try {
+                            if (manager != owner) {
+                                clearPendingCacheRemovals(removeIds);
+                                return;
+                            }
+                            for (String id : removeIds) owner.removeDownload(id);
+                        } catch (RuntimeException ignored) {
+                            clearPendingCacheRemovals(removeIds);
+                        } finally {
+                            CACHE_TRIM_SCHEDULED.set(false);
+                        }
+                    });
+                    if (!posted) {
+                        clearPendingCacheRemovals(removeIds);
+                        CACHE_TRIM_SCHEDULED.set(false);
+                    }
+                } catch (RuntimeException ignored) {
+                    CACHE_TRIM_SCHEDULED.set(false);
+                }
+            });
+        } catch (RuntimeException ignored) {
+            CACHE_TRIM_SCHEDULED.set(false);
+        }
+    }
+
+    public static long availableBytes(Context context) {
+        return new StatFs(context.getApplicationContext().getFilesDir().getAbsolutePath()).getAvailableBytes();
     }
 
     public static List<Download> all(Context context) {

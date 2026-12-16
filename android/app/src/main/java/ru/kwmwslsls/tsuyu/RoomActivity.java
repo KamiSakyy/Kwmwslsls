@@ -17,6 +17,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.core.view.WindowCompat;
+
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -51,7 +53,7 @@ public final class RoomActivity extends Activity {
         super.onCreate(state);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
-        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(true);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
         try {
             String json = getIntent().getStringExtra(EXTRA_TITLE);
             if (json != null) requestedTitle = Title.fromJson(new JSONObject(json));

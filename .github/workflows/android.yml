@@ -65,6 +65,10 @@ jobs:
       - name: Test release versioning helper
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
+      - name: Run Android unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace --console=plain :app:testDebugUnitTest
+
       - name: Select install-compatible version
         id: version
         env:

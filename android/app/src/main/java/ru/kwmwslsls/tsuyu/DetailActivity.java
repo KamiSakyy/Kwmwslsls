@@ -19,6 +19,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.core.view.WindowCompat;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -53,14 +55,16 @@ public final class DetailActivity extends Activity {
         super.onCreate(state);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
-        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(true);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
         String encoded = getIntent().getStringExtra(EXTRA_TITLE);
         try { title = Title.fromJson(new JSONObject(encoded == null ? "{}" : encoded)); }
         catch (Exception ignored) { title = new Title(); }
         selectedSeason = UserStore.progressSeason(this, title);
         selectedEpisode = UserStore.progressEpisode(this, title);
         setContentView(R.layout.activity_detail);
+        constrainWideLayout();
         bindViews();
+        Ui.animateEntrance(findViewById(R.id.detail_hero), 0);
         buildBottomNavigation();
         renderDetail();
         loadDetails();
@@ -70,6 +74,16 @@ public final class DetailActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         io.shutdownNow();
+    }
+
+    private void constrainWideLayout() {
+        if (getResources().getConfiguration().screenWidthDp < 600) return;
+        ScrollView scroll = findViewById(R.id.detail_scroll);
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) scroll.getLayoutParams();
+        params.width = Math.min(getResources().getDimensionPixelSize(R.dimen.tablet_page_max_width),
+                getResources().getDisplayMetrics().widthPixels);
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        scroll.setLayoutParams(params);
     }
 
     private void bindViews() {
@@ -136,7 +150,8 @@ public final class DetailActivity extends Activity {
             int color = active ? Ui.BLUE : Ui.MUTED;
             icon.setImageTintList(android.content.res.ColorStateList.valueOf(color));
             label.setTextColor(active ? Ui.WHITE : Ui.MUTED);
-            if (active) item.setBackground(Ui.shape(0x22147FFB, 10, this));
+            item.setBackground(Ui.rippleBackground(
+                    Ui.shape(active ? 0x22147FFB : Color.TRANSPARENT, 10, this), 10, this));
             item.setOnClickListener(v -> {
                 Intent intent = new Intent(this, MainActivity.class);
                 intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -146,7 +161,13 @@ public final class DetailActivity extends Activity {
             });
             nav.addView(item);
         }
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 64), Gravity.BOTTOM);
+        int navWidth = -1;
+        if (getResources().getConfiguration().screenWidthDp >= 600) {
+            navWidth = Math.min(getResources().getDimensionPixelSize(R.dimen.tablet_page_max_width),
+                    getResources().getDisplayMetrics().widthPixels);
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(navWidth,
+                Ui.dp(this, 64), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         lp.setMargins(Ui.dp(this, 7), 0, Ui.dp(this, 7), Ui.dp(this, 8));
         root.addView(nav, lp);
     }
@@ -218,7 +239,9 @@ public final class DetailActivity extends Activity {
                     reloadPlayerVariants();
                     startPlayback(episode);
                 });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 138), Ui.dp(this, 88));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        getResources().getDimensionPixelSize(R.dimen.episode_card_width),
+                        getResources().getDimensionPixelSize(R.dimen.episode_card_height));
                 lp.rightMargin = Ui.dp(this, 9);
                 episodeList.addView(card, lp);
             }

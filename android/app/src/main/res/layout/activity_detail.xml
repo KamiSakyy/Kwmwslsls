@@ -23,7 +23,7 @@
             <FrameLayout
                 android:id="@+id/detail_hero"
                 android:layout_width="match_parent"
-                android:layout_height="300dp">
+                android:layout_height="@dimen/detail_hero_height">
 
                 <ImageView
                     android:id="@+id/detail_backdrop"
