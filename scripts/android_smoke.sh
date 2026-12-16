@@ -15,8 +15,11 @@ capture() {
   adb shell dumpsys activity activities > .scratch/smoke-activities.txt 2>&1 || true
   adb shell dumpsys activity top > .scratch/smoke-top.txt 2>&1 || true
   adb shell dumpsys window windows > .scratch/smoke-windows.txt 2>&1 || true
+  adb shell dumpsys meminfo ru.kwmwslsls.tsuyu.v2 > .scratch/smoke-meminfo.txt 2>&1 || true
+  adb shell ps -A > .scratch/smoke-processes.txt 2>&1 || true
   adb shell uiautomator dump /sdcard/tsuyu-window.xml >/dev/null 2>&1 || true
   adb shell cat /sdcard/tsuyu-window.xml > .scratch/smoke-current-ui.xml 2>/dev/null || true
+  if [[ ! -s .scratch/smoke-current-ui.xml ]]; then adb pull /sdcard/tsuyu-window.xml .scratch/smoke-current-ui.xml >/dev/null 2>&1 || true; fi
 }
 annotate() {
   local file="$1" pattern="$2" title="$3" limit="${4:-5}" context="${5:-0}" direction="${6:-head}" line safe
@@ -24,25 +27,34 @@ annotate() {
   while IFS= read -r line; do
     safe="${line//'%'/'%25'}"; safe="${safe//$'\r'/'%0D'}"; safe="${safe//$'\n'/'%0A'}"
     echo "::error title=$title::$safe"
-  done < <(grep -E -A "$context" "$pattern" "$file" | "$direction" -n "$limit" || true)
+  done < <(grep -E -A "$context" "$pattern" "$file" | grep -v '^--$' | "$direction" -n "$limit" || true)
+}
+annotate_bundle() {
+  local file="$1" pattern="$2" title="$3" limit="$4" result safe
+  [[ -f "$file" ]] || return 0
+  result="$(grep -E "$pattern" "$file" | grep -v '^--$' | tail -n "$limit" || true)"
+  if [[ -n "$result" ]]; then
+    safe="${result//'%'/'%25'}"; safe="${safe//$'\r'/'%0D'}"; safe="${safe//$'\n'/'%0A'}"
+    echo "::error title=$title::$safe"
+  fi
 }
 finish() {
   local status=$?
   capture
   if (( status != 0 )); then
-    annotate .scratch/smoke-logcat.txt 'FATAL EXCEPTION|Process: ru.kwmwslsls.tsuyu.v2|AndroidRuntime.*(ru.kwmwslsls|Caused by|FATAL|Exception)|Unable to find explicit activity|ClassNotFound|InflateException|INSTALL_FAILED' 'Android crash diagnostic' 5 4
-    annotate .scratch/smoke-logcat.txt 'TSUYU.*(playback|Player|WebView|crash)' 'Android TSUYU diagnostic' 3 0 tail
-    annotate .scratch/smoke-logcat.txt 'ActivityManager.*ru.kwmwslsls|ActivityTaskManager.*ru.kwmwslsls' 'Android app activity diagnostic' 2 0 tail
-    annotate .scratch/smoke-activities.txt 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity' 'Android activity diagnostic' 1 0 tail
-    annotate .scratch/smoke-state.txt 'SMOKE' 'Android smoke state' 1 0 tail
-    annotate .scratch/smoke-windows.txt 'mCurrentFocus|mFocusedApp' 'Android window diagnostic' 1 0 tail
+    annotate_bundle .scratch/smoke-logcat.txt 'FATAL|AndroidRuntime|crash|Crash|ANR|Process.*(died|killed)|Killing|lowmemory|Unable to find explicit activity|ClassNotFound|InflateException|INSTALL_FAILED|Force finishing|am_proc_died|am_crash|am_kill|WebView.*(error|fail)|chromium.*(error|fail)' 'Android crash diagnostic' 18
+    annotate_bundle .scratch/smoke-logcat.txt 'TSUYU|ActivityManager.*ru.kwmwslsls|ActivityTaskManager.*ru.kwmwslsls|ActivityManager.*(Killing|Force finishing|has died)|ActivityTaskManager.*(Killing|Force finishing|has died)' 'Android TSUYU diagnostic' 26
+    annotate_bundle .scratch/smoke-activities.txt 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity|realActivity=.*ru.kwmwslsls|app=ProcessRecord|mCurrentFocus' 'Android activity diagnostic' 12
+    annotate_bundle .scratch/smoke-state.txt 'SMOKE' 'Android smoke state' 12
+    annotate_bundle .scratch/smoke-windows.txt 'mCurrentFocus|mFocusedApp|ru.kwmwslsls' 'Android window diagnostic' 8
+    annotate_bundle .scratch/smoke-processes.txt 'ru.kwmwslsls|webview|chromium' 'Android process diagnostic' 8
     python3 - <<'PYUI'
 import xml.etree.ElementTree as ET
 try:
  root=ET.parse('.scratch/smoke-current-ui.xml').getroot()
  for node in root.iter('node'):
   rid=node.get('resource-id','')
-  if any(x in rid for x in ('detail_play','feed_card','player_title','player_source_hint')):
+  if any(x in rid for x in ('detail_play','feed_card','player_title','player_source_hint','alertTitle','message','button1')):
    print('::error title=Android UI diagnostic::'+rid+' '+node.get('bounds','')+' '+node.get('text',''))
 except Exception as e:
  print('::error title=Android UI diagnostic::'+str(e))
@@ -60,17 +72,17 @@ assert_alive() {
 }
 assert_activity() {
   local name="$1"
-  echo "SMOKE: waiting for $name"
+  echo "SMOKE: waiting for $name" | tee -a .scratch/smoke-state.txt
   for _ in $(seq 1 18); do
     if adb shell dumpsys activity activities | grep -E 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity' | grep -F "$name" >/dev/null && assert_alive; then return 0; fi
     if [[ "$name" == *PlayerActivity ]] && adb shell dumpsys window windows | grep -F "$name" >/dev/null && assert_alive; then return 0; fi
     sleep 1
   done
-  capture; echo "Activity not running: $name" >&2; echo "::error title=Android smoke::Activity not running: $name"; return 1
+  capture; echo "SMOKE: failed waiting for $name" | tee -a .scratch/smoke-state.txt; echo "Activity not running: $name" >&2; echo "::error title=Android smoke::Activity not running: $name"; return 1
 }
 tap_id() {
   local id="$1" coords=""
-  echo "SMOKE: tapping $id"
+  echo "SMOKE: tapping $id" | tee -a .scratch/smoke-state.txt
   for attempt in $(seq 1 12); do
     adb shell uiautomator dump /sdcard/tsuyu-window.xml >/dev/null 2>&1 || true
     adb shell cat /sdcard/tsuyu-window.xml > .scratch/smoke-ui.xml || true
@@ -78,7 +90,7 @@ tap_id() {
     coords="$(python3 - "$id" <<'PY'
 import sys, xml.etree.ElementTree as ET
 try:
-    root=ET.parse('.scratch/smoke-current-ui.xml').getroot()
+    root=ET.parse('.scratch/smoke-ui.xml').getroot()
 except Exception:
     sys.exit(0)
 for node in root.iter('node'):
@@ -125,6 +137,10 @@ tap_id feed_card
 assert_activity ru.kwmwslsls.tsuyu.DetailActivity
 sleep 2
 tap_id detail_play
+sleep 1
+capture
+cp .scratch/smoke-current-ui.xml .scratch/smoke-player-ui.xml || true
+cp .scratch/smoke-activities.txt .scratch/smoke-player-activities.txt || true
 assert_activity ru.kwmwslsls.tsuyu.PlayerActivity
 sleep 5
 assert_alive

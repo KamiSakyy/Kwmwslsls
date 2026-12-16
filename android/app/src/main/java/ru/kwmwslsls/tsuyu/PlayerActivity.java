@@ -194,9 +194,11 @@ public final class PlayerActivity extends AppCompatActivity {
         loadSource(sourceUrl, sourceName, false, sourceMime);
         android.util.Log.i("TSUYU", "PlayerActivity source loaded");
         showEpisodeChoices();
+        android.util.Log.i("TSUYU", "PlayerActivity episodes bound");
         loadSourceOptions();
         UserStore.saveProgress(this, title, season, episode, sourceUrl);
         saveRemoteHistory(false);
+        android.util.Log.i("TSUYU", "PlayerActivity onCreate complete");
     }
 
     @Override
@@ -219,10 +221,28 @@ public final class PlayerActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        android.util.Log.i("TSUYU", "PlayerActivity onStart");
+    }
+
+    @Override
+    protected void onStop() {
+        android.util.Log.i("TSUYU", "PlayerActivity onStop finishing=" + isFinishing());
+        super.onStop();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        android.util.Log.i("TSUYU", "PlayerActivity window focus=" + focused + " finishing=" + isFinishing());
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         android.util.Log.i("TSUYU", "PlayerActivity onResume");
-        if (webView != null) try { webView.onResume(); } catch (Exception ignored) { }
+        if (webView != null) try { webView.onResume(); } catch (Exception | LinkageError ignored) { }
         if (player != null && resumePlayback) player.play();
         if (player != null && player.isPlaying()) { main.removeCallbacks(historyTick); main.postDelayed(historyTick, 30000); }
         connectRoomSync();
@@ -230,7 +250,7 @@ public final class PlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
-        android.util.Log.i("TSUYU", "PlayerActivity onPause");
+        android.util.Log.i("TSUYU", "PlayerActivity onPause finishing=" + isFinishing());
         main.removeCallbacks(historyTick);
         main.removeCallbacks(hideControlsTask);
         main.removeCallbacks(roomStateRefresh);
@@ -238,14 +258,14 @@ public final class PlayerActivity extends AppCompatActivity {
         saveRemoteHistory(false);
         syncRoomState(false);
         if (player != null) { resumePlayback = player.isPlaying(); player.pause(); }
-        if (webView != null) try { webView.onPause(); } catch (Exception ignored) { }
+        if (webView != null) try { webView.onPause(); } catch (Exception | LinkageError ignored) { }
         setKeepScreenOn(false);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        android.util.Log.i("TSUYU", "PlayerActivity onDestroy");
+        android.util.Log.i("TSUYU", "PlayerActivity onDestroy finishing=" + isFinishing());
         main.removeCallbacksAndMessages(null);
         if (roomStream != null) { roomStream.close(); roomStream = null; }
         stopWebView();
@@ -257,6 +277,7 @@ public final class PlayerActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        android.util.Log.i("TSUYU", "PlayerActivity onBackPressed");
         if (providerFullscreenView != null) {
             hideProviderFullscreen();
             return;

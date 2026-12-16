@@ -259,6 +259,10 @@ jobs:
             .scratch/smoke-top.txt
             .scratch/smoke-windows.txt
             .scratch/smoke-current-ui.xml
+            .scratch/smoke-player-ui.xml
+            .scratch/smoke-player-activities.txt
+            .scratch/smoke-meminfo.txt
+            .scratch/smoke-processes.txt
           if-no-files-found: ignore
 
   export-apk:
