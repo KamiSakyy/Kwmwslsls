@@ -51,6 +51,7 @@ import java.util.concurrent.Executors;
 
 public final class MainActivity extends AppCompatActivity {
     public static final String EXTRA_START_TAB = "start_tab";
+    public static final String EXTRA_LOCAL_PLAYBACK = "local_playback";
     public static final int TAB_HOME = 0;
     public static final int TAB_CATALOG = 1;
     public static final int TAB_CLIPS = 2;
@@ -130,16 +131,27 @@ public final class MainActivity extends AppCompatActivity {
         refreshCatalogue("all", false);
         refreshRemoteLibrary();
         refreshApiProfile(false);
+        openLocalPlayback(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        openLocalPlayback(intent);
         if (intent != null && intent.hasExtra(EXTRA_START_TAB)) {
             int tab = Math.max(TAB_HOME, Math.min(TAB_PROFILE, intent.getIntExtra(EXTRA_START_TAB, TAB_HOME)));
             setTab(tab);
         }
+    }
+
+    private void openLocalPlayback(Intent intent) {
+        if (intent == null) return;
+        String path = intent.getStringExtra(EXTRA_LOCAL_PLAYBACK);
+        if (!StreamUrl.isLocalFile(path)) return;
+        Title local = new Title();
+        local.id = "local"; local.title = "Локальное видео"; local.category = "film"; local.backend = "local";
+        openPlayer(local, path, 1, 1, local.title, StreamUrl.mime(StreamUrl.kind(path)));
     }
 
     private void refreshRemoteLibrary() {

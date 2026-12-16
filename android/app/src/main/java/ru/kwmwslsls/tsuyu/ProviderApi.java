@@ -48,16 +48,23 @@ public final class ProviderApi {
         return result;
     }
 
-    public static List<Title.Variant> variants(Context context, Title title, int season, int episode) {
-        if (title == null) return new ArrayList<>();
+    public static List<Title.Variant> immediateVariants(Title title, int season, int episode) {
         List<Title.Variant> out = new ArrayList<>();
+        if (title == null) return out;
         String kp = numeric(title.kpId) ? title.kpId : numeric(title.id) ? title.id : "";
         if (!title.iframeUrl.trim().isEmpty()) add(out, "Основной плеер", title.quality, episodeUrl(title.iframeUrl, title.isSeries(), season, episode), "primary");
         if (!kp.isEmpty()) {
-            String base = "https://api.datavex.ws/embed/kp/" + kp;
-            add(out, "Collaps · основной", "FHD 1080p", episodeUrl(base, title.isSeries(), season, episode), "collaps");
             add(out, "Collaps · резерв", "FHD 1080p", episodeUrl("https://api.kinogram.best/embed/kp/" + kp, title.isSeries(), season, episode), "collaps-mirror");
+            add(out, "Collaps · основной", "FHD 1080p", episodeUrl("https://api.datavex.ws/embed/kp/" + kp, title.isSeries(), season, episode), "collaps");
         }
+        for (Title.Variant variant : title.variants) add(out, variant);
+        return out;
+    }
+
+    public static List<Title.Variant> variants(Context context, Title title, int season, int episode) {
+        if (title == null) return new ArrayList<>();
+        List<Title.Variant> out = immediateVariants(title, season, episode);
+        String kp = numeric(title.kpId) ? title.kpId : numeric(title.id) ? title.id : "";
         List<Callable<List<Title.Variant>>> tasks = new ArrayList<>();
         if (!UserStore.apiBase(context).isEmpty() && title.backend.startsWith("site")) {
             tasks.add(() -> SiteApiClient.playerVariants(context, title, season, episode));
@@ -69,7 +76,6 @@ public final class ProviderApi {
             tasks.add(() -> kodikPlayer(kp, title.imdbId, title.isSeries(), season, episode));
         }
         for (List<Title.Variant> part : parallel(tasks)) for (Title.Variant variant : part) add(out, variant);
-        for (Title.Variant variant : title.variants) add(out, variant);
         return out;
     }
 

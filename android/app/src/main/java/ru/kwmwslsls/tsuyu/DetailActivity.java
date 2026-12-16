@@ -59,6 +59,7 @@ public final class DetailActivity extends AppCompatActivity {
         catch (Exception ignored) { title = new Title(); }
         selectedSeason = UserStore.progressSeason(this, title);
         selectedEpisode = UserStore.progressEpisode(this, title);
+        siteVariants = ProviderApi.immediateVariants(title, selectedSeason, selectedEpisode);
         setContentView(R.layout.activity_detail);
         Ui.edgeToEdge(this, findViewById(R.id.detail_root));
         String transition = getIntent().getStringExtra(EXTRA_TRANSITION);
@@ -664,6 +665,9 @@ public final class DetailActivity extends AppCompatActivity {
         intent.putExtra(PlayerActivity.EXTRA_EPISODE, episodeNo);
         intent.putExtra(PlayerActivity.EXTRA_EPISODE_TITLE, label == null ? "" : label);
         intent.putExtra(PlayerActivity.EXTRA_CUT_ID, selectedCut == null ? -1 : selectedCut.id);
+        JSONArray variants = new JSONArray();
+        for (Title.Variant variant : siteVariants) variants.put(variant.toJson());
+        intent.putExtra(PlayerActivity.EXTRA_VARIANTS, variants.toString());
         startActivity(intent);
     }
 

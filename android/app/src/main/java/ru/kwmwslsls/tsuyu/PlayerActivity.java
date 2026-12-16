@@ -76,10 +76,11 @@ public final class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_CUT_ID = "cut_id";
     public static final String EXTRA_OFFLINE = "offline";
     public static final String EXTRA_ROOM_CODE = "room_code";
+    public static final String EXTRA_VARIANTS = "source_variants";
     private static final int REQUEST_NOTIFICATIONS = 4102;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final Runnable historyTick = new Runnable() {
         @Override public void run() {
             if (player != null && player.isPlaying() && !offlinePlayback) {
@@ -177,6 +178,14 @@ public final class PlayerActivity extends AppCompatActivity {
         wantedCutId = getIntent().getIntExtra(EXTRA_CUT_ID, -1);
         roomCode = getIntent().getStringExtra(EXTRA_ROOM_CODE);
         if (roomCode == null) roomCode = "";
+        siteVariants = ProviderApi.immediateVariants(title, season, episode);
+        try {
+            org.json.JSONArray variants = new org.json.JSONArray(getIntent().getStringExtra(EXTRA_VARIANTS) == null ? "[]" : getIntent().getStringExtra(EXTRA_VARIANTS));
+            for (int i = 0; i < variants.length(); i++) {
+                JSONObject variant = variants.optJSONObject(i);
+                if (variant != null) mergeVariant(Title.Variant.fromJson(variant));
+            }
+        } catch (Exception ignored) { }
         setContentView(R.layout.activity_player);
         android.util.Log.i("TSUYU", "PlayerActivity layout inflated");
         Ui.edgeToEdge(this, findViewById(R.id.player_root));
@@ -572,7 +581,7 @@ public final class PlayerActivity extends AppCompatActivity {
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
             if (webView == view && generation == webGeneration && request != null && request.isForMainFrame()
                     && response != null && response.getStatusCode() >= 400) {
-                android.util.Log.w("TSUYU", "PlayerActivity WebView HTTP: " + response.getStatusCode());
+                android.util.Log.w("TSUYU", "PlayerActivity WebView HTTP: " + response.getStatusCode() + " " + request.getUrl());
                 loading.setVisibility(View.GONE);
                 if (!tryNextProvider()) sourceHint.setText("Источник вернул HTTP " + response.getStatusCode() + ". Попробуйте другого провайдера.");
             }
@@ -605,6 +614,7 @@ public final class PlayerActivity extends AppCompatActivity {
             if (url.isEmpty() || attemptedSources.contains(url)) continue;
             fallbackRequested = false;
             sourceHint.setText("Пробуем резервный источник: " + option.title);
+            android.util.Log.i("TSUYU", "PlayerActivity fallback: " + option.title + " " + url);
             loadSource(url, option.title);
             return true;
         }
@@ -791,12 +801,20 @@ public final class PlayerActivity extends AppCompatActivity {
             List<Title.Variant> result = found;
             main.post(() -> {
                 if (isFinishing() || generation != optionsGeneration) return;
-                siteVariants = result;
+                for (Title.Variant variant : result) mergeVariant(variant);
                 if (sourceUrl.isEmpty() && !result.isEmpty()) loadSource(result.get(0).url, result.get(0).title);
                 else if (fallbackRequested) tryNextProvider();
                 setDownloadState();
             });
         });
+    }
+
+    private void mergeVariant(Title.Variant variant) {
+        if (variant == null || variant.url == null || variant.url.trim().isEmpty()) return;
+        String url = StreamUrl.normalize(variant.url);
+        if (url.isEmpty()) return;
+        for (Title.Variant current : siteVariants) if (url.equals(StreamUrl.normalize(current.url))) return;
+        siteVariants.add(variant);
     }
 
     private void showEpisodeChoices() {

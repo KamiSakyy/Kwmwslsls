@@ -156,8 +156,8 @@ adb shell mkdir -p /sdcard/Android/data/ru.kwmwslsls.tsuyu.v2/files
 adb push scripts/fixtures/tsuyu-smoke.mp4 "$fixture"
 adb shell chmod 0644 "$fixture" || true
 adb shell am force-stop ru.kwmwslsls.tsuyu.v2
-adb shell am start -W -n ru.kwmwslsls.tsuyu.v2/ru.kwmwslsls.tsuyu.PlayerActivity \
-  --es source_url "file://$fixture" --es source_mime video/mp4 --ez offline true
+adb shell am start -W -n ru.kwmwslsls.tsuyu.v2/ru.kwmwslsls.tsuyu.MainActivity \
+  --es local_playback "file://$fixture"
 assert_activity ru.kwmwslsls.tsuyu.PlayerActivity
 native_played=false
 for _ in $(seq 1 18); do
