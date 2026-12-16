@@ -4,6 +4,7 @@ plugins {
 
 def appVersionName = (project.findProperty('appVersionName') ?: '1.2').toString()
 def appVersionCode = (project.findProperty('appVersionCode') ?: '120').toString().toInteger()
+def useDebugSigning = (project.findProperty('useDebugSigning') ?: 'false').toString().toBoolean()
 def releaseKeyPath = System.getenv('ANDROID_KEYSTORE_FILE')
 def releaseStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
 def releaseAlias = System.getenv('ANDROID_KEY_ALIAS')
@@ -51,6 +52,8 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
+            } else if (useDebugSigning) {
+                signingConfig signingConfigs.debug
             }
         }
     }

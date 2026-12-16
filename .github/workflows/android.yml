@@ -11,8 +11,18 @@ on:
         description: Optional X.Y version. Leave blank for branch builds; for a release, use the next +0.1 value.
         required: false
         type: string
+      debug_signing:
+        description: Sign the release APK in Gradle using the standard Android debug signing config.
+        required: false
+        type: boolean
+        default: true
+      publish_release:
+        description: Publish the debug-signed APK to a GitHub prerelease (debug-vX.Y) for direct download.
+        required: false
+        type: boolean
+        default: true
       transfer_apk:
-        description: Emit the unsigned APK in check annotations so the sandbox can package a locally signed handoff.
+        description: Emit the built APK in check annotations so the sandbox can fetch it.
         required: false
         type: boolean
         default: false
@@ -30,6 +40,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version_name: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.code }}
+      signing_mode: ${{ steps.signing.outputs.mode }}
+      apk_filename: ${{ steps.signing.outputs.apk_filename }}
+      artifact_name: ${{ steps.signing.outputs.artifact_name }}
+      apk_sha256: ${{ steps.apk-size.outputs.sha256 }}
+      apk_bytes: ${{ steps.apk-size.outputs.bytes }}
+      cert_dn: ${{ steps.apk-size.outputs.cert_dn }}
+      cert_sha256: ${{ steps.apk-size.outputs.cert_sha256 }}
       transfer_groups: ${{ steps.apk-size.outputs.transfer_groups }}
     steps:
       - name: Checkout
@@ -90,14 +108,53 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Building TSUYU $version (versionCode $code)"
 
+      - name: Select Gradle signing mode
+        id: signing
+        env:
+          INPUT_DEBUG_SIGNING: ${{ inputs.debug_signing }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "${INPUT_DEBUG_SIGNING:-true}" == "true" ]]; then
+              mode="debug"
+            else
+              mode="unsigned"
+            fi
+          elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            mode="unsigned"
+          else
+            mode="debug"
+          fi
+
+          if [[ "$mode" == "debug" ]]; then
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "use_debug_signing=true" >> "$GITHUB_OUTPUT"
+            echo "gradle_apk=app-release.apk" >> "$GITHUB_OUTPUT"
+            echo "apk_filename=TSUYU-v${APP_VERSION_NAME}-debug-signed.apk" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=tsuyu-release-${APP_VERSION_NAME}-debug-signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=unsigned" >> "$GITHUB_OUTPUT"
+            echo "use_debug_signing=false" >> "$GITHUB_OUTPUT"
+            echo "gradle_apk=app-release-unsigned.apk" >> "$GITHUB_OUTPUT"
+            echo "apk_filename=app-release-unsigned.apk" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=tsuyu-release-${APP_VERSION_NAME}-unsigned" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Selected Gradle signing mode: $mode"
+
       - name: Assemble optimized release APK
         working-directory: android
         shell: bash
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+          USE_DEBUG_SIGNING: ${{ steps.signing.outputs.use_debug_signing }}
         run: |
           set +e
           ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease \
-            -PappVersionName='${{ steps.version.outputs.version }}' \
-            -PappVersionCode='${{ steps.version.outputs.code }}' > ../gradle-build.log 2>&1
+            -PappVersionName="$APP_VERSION_NAME" \
+            -PappVersionCode="$APP_VERSION_CODE" \
+            -PuseDebugSigning="$USE_DEBUG_SIGNING" > ../gradle-build.log 2>&1
           result=$?
           cat ../gradle-build.log
           if (( result != 0 )); then
@@ -122,19 +179,88 @@ jobs:
           fi
           exit "$result"
 
-      - name: Check release APK size
+      - name: Verify and inspect release APK
         id: apk-size
         shell: bash
+        env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          GRADLE_APK: ${{ steps.signing.outputs.gradle_apk }}
+          APK_FILENAME: ${{ steps.signing.outputs.apk_filename }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           set -euo pipefail
-          apk='android/app/build/outputs/apk/release/app-release-unsigned.apk'
+          apk="android/app/build/outputs/apk/release/${GRADLE_APK}"
           if [[ ! -f "$apk" ]]; then
             echo "Expected APK not found: $apk" >&2
+            echo "::error title=Missing APK::Expected APK not found: $apk"
             find android/app/build/outputs/apk -type f -maxdepth 4 -print || true
             exit 1
           fi
           bytes="$(stat -c '%s' "$apk")"
+          sha256="$(sha256sum "$apk" | awk '{print $1}')"
           echo "bytes=$bytes" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+          mkdir -p dist
+          cp "$apk" "dist/${APK_FILENAME}"
+
+          badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")"
+          pkg_line="$(grep -m1 '^package:' <<< "$badging" || true)"
+          if grep -q '^application-debuggable$' <<< "$badging"; then
+            debuggable="true"
+          else
+            debuggable="false"
+          fi
+          echo "Package badging: $pkg_line (debuggable=$debuggable)"
+
+          cert_dn=""
+          cert_sha256=""
+          schemes=""
+          if [[ "$SIGNING_MODE" == "debug" ]]; then
+            set +e
+            verify_out="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs --min-sdk-version 24 "$apk" 2>&1)"
+            verify_rc=$?
+            set -e
+            echo "$verify_out"
+            if (( verify_rc != 0 )); then
+              while IFS= read -r line; do
+                safe="${line//'%'/'%25'}"
+                safe="${safe//$'\r'/'%0D'}"
+                safe="${safe//$'\n'/'%0A'}"
+                echo "::error title=apksigner verify::$safe"
+              done <<< "$(tail -n 20 <<< "$verify_out")"
+              exit "$verify_rc"
+            fi
+            cert_dn="$(grep -m1 '^Signer #1 certificate DN:' <<< "$verify_out" | sed 's/^Signer #1 certificate DN:[[:space:]]*//' || true)"
+            cert_sha256="$(grep -m1 '^Signer #1 certificate SHA-256 digest:' <<< "$verify_out" | sed 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//' || true)"
+            schemes="$(grep -E '^Verified using v[0-9]+' <<< "$verify_out" | paste -sd '; ' - || true)"
+          fi
+          echo "cert_dn=$cert_dn" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=$cert_sha256" >> "$GITHUB_OUTPUT"
+
+          info="file=${APK_FILENAME};version=${APP_VERSION_NAME};code=${APP_VERSION_CODE};signing=${SIGNING_MODE};debuggable=${debuggable};bytes=${bytes};sha256=${sha256};${pkg_line}"
+          info="${info//'%'/'%25'}"
+          echo "::notice title=APK_BUILD_INFO::$info"
+          if [[ "$SIGNING_MODE" == "debug" ]]; then
+            sig_info="dn=${cert_dn};cert_sha256=${cert_sha256};schemes=${schemes}"
+            sig_info="${sig_info//'%'/'%25'}"
+            echo "::notice title=APK_SIGN_INFO::$sig_info"
+          fi
+
+          {
+            echo "### TSUYU ${APP_VERSION_NAME} APK (${SIGNING_MODE})"
+            echo "- File: \`${APK_FILENAME}\`"
+            echo "- Size: \`${bytes}\` bytes"
+            echo "- SHA-256: \`${sha256}\`"
+            echo "- Badging: \`${pkg_line}\` (debuggable: \`${debuggable}\`)"
+            if [[ "$SIGNING_MODE" == "debug" ]]; then
+              echo "- Signer DN: \`${cert_dn}\`"
+              echo "- Signer SHA-256: \`${cert_sha256}\`"
+              echo "- Schemes: ${schemes}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
           encoded_bytes=$(( ((bytes + 2) / 3) * 4 ))
           chunks=$(( (encoded_bytes + 3999) / 4000 ))
           groups=$(( (chunks + 8) / 9 ))
@@ -156,18 +282,118 @@ jobs:
       - name: Upload minified release build
         uses: actions/upload-artifact@v7
         with:
-          name: tsuyu-release-${{ steps.version.outputs.version }}-unsigned
+          name: ${{ steps.signing.outputs.artifact_name }}
           path: |
-            android/app/build/outputs/apk/release/*.apk
+            dist/${{ steps.signing.outputs.apk_filename }}
             android/app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
       - name: Enforce APK size target
         if: steps.apk-size.outputs.over_limit == 'true'
         run: |
           echo 'The minified release APK exceeds the 5 MiB target.' >&2
           exit 1
+
+  publish-debug-release:
+    name: Publish debug-signed APK release
+    if: >-
+      needs.build.outputs.signing_mode == 'debug' &&
+      github.ref_type == 'branch' &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.publish_release) ||
+        (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-apk]'))
+      )
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download debug-signed APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: .publish
+
+      - name: Publish GitHub prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          APP_VERSION_CODE: ${{ needs.build.outputs.version_code }}
+          APK_FILENAME: ${{ needs.build.outputs.apk_filename }}
+          EXPECTED_SHA256: ${{ needs.build.outputs.apk_sha256 }}
+          APK_BYTES: ${{ needs.build.outputs.apk_bytes }}
+          CERT_DN: ${{ needs.build.outputs.cert_dn }}
+          CERT_SHA256: ${{ needs.build.outputs.cert_sha256 }}
+        run: |
+          set -euo pipefail
+          apk_path="$(find .publish -type f -name "$APK_FILENAME" -print | head -n 1)"
+          apk_count="$(find .publish -type f -name "$APK_FILENAME" -print | wc -l)"
+          if [[ "$apk_count" -ne 1 || -z "$apk_path" ]]; then
+            echo "::error title=Publish failed::Expected 1 copy of ${APK_FILENAME} in artifact, found ${apk_count}"
+            exit 1
+          fi
+          actual_sha256="$(sha256sum "$apk_path" | awk '{print $1}')"
+          if [[ "$actual_sha256" != "$EXPECTED_SHA256" ]]; then
+            echo "::error title=Publish failed::SHA-256 mismatch: expected ${EXPECTED_SHA256}, got ${actual_sha256}"
+            exit 1
+          fi
+
+          tag="debug-v${APP_VERSION_NAME}"
+          title="TSUYU ${APP_VERSION_NAME} (debug-signed)"
+          cat > release-notes.md <<EOF
+          Automated Gradle release build of **TSUYU ${APP_VERSION_NAME}** (\`versionCode ${APP_VERSION_CODE}\`) signed in GitHub Actions with Android Gradle's standard debug signing config (\`signingConfigs.debug\`).
+
+          - **File:** \`${APK_FILENAME}\`
+          - **Size:** \`${APK_BYTES}\` bytes
+          - **Package:** \`ru.kwmwslsls.tsuyu\`
+          - **APK SHA-256:** \`${actual_sha256}\`
+          - **Signer DN:** \`${CERT_DN}\`
+          - **Signer SHA-256:** \`${CERT_SHA256}\`
+          - **Commit:** \`${GITHUB_SHA}\` (branch \`${GITHUB_REF_NAME}\`)
+          - **Workflow run:** https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          > Note: Because this APK is signed with a debug key rather than the private key used for earlier releases, uninstall any previously installed TSUYU APK signed with a different key before installing.
+          EOF
+
+          run_gh() {
+            set +e
+            out="$("$@" 2>&1)"
+            rc=$?
+            set -e
+            echo "$out"
+            if (( rc != 0 )); then
+              while IFS= read -r line; do
+                safe="${line//'%'/'%25'}"
+                safe="${safe//$'\r'/'%0D'}"
+                safe="${safe//$'\n'/'%0A'}"
+                echo "::error title=Publish failed::$safe"
+              done <<< "$(tail -n 20 <<< "$out")"
+              exit "$rc"
+            fi
+          }
+
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+            run_gh gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" -f sha="$GITHUB_SHA" -F force=true
+          fi
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            run_gh gh release upload "$tag" "$apk_path" --clobber
+            run_gh gh release edit "$tag" --prerelease --title "$title" --notes-file release-notes.md
+          else
+            run_gh gh release create "$tag" "$apk_path" --target "$GITHUB_SHA" --prerelease --title "$title" --notes-file release-notes.md
+          fi
+
+          release_url="$(gh release view "$tag" --json url --jq '.url')"
+          download_url="$(gh release view "$tag" --json assets | jq -r --arg name "$APK_FILENAME" '.assets[] | select(.name == $name) | .url')"
+          echo "::notice title=RELEASE_PUBLISHED::tag=${tag};release=${release_url};download=${download_url}"
+          {
+            echo "### Published debug-signed APK"
+            echo "- Release: ${release_url}"
+            echo "- Direct APK download: ${download_url}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   export-apk:
     name: Export APK chunks ${{ matrix.group }}
@@ -181,25 +407,27 @@ jobs:
       matrix:
         group: ${{ fromJSON(needs.build.outputs.transfer_groups) }}
     steps:
-      - name: Download unsigned APK artifact
+      - name: Download built APK artifact
         uses: actions/download-artifact@v8
         with:
-          name: tsuyu-release-${{ needs.build.outputs.version_name }}-unsigned
+          name: ${{ needs.build.outputs.artifact_name }}
           path: .transfer
 
       - name: Emit APK transfer annotations
         shell: python
         env:
           TRANSFER_GROUP: ${{ matrix.group }}
+          APK_FILENAME: ${{ needs.build.outputs.apk_filename }}
         run: |
           import base64
           import hashlib
           import os
           from pathlib import Path
 
-          candidates = list(Path('.transfer').rglob('app-release-unsigned.apk'))
+          apk_name = os.environ['APK_FILENAME']
+          candidates = list(Path('.transfer').rglob(apk_name))
           if len(candidates) != 1:
-              raise SystemExit(f'Expected one APK in downloaded artifact, found {len(candidates)}')
+              raise SystemExit(f'Expected one APK ({apk_name}) in downloaded artifact, found {len(candidates)}')
           apk = candidates[0]
           data = apk.read_bytes()
           encoded = base64.b64encode(data).decode('ascii')
@@ -209,7 +437,7 @@ jobs:
           first = group * chunks_per_group
           selected = list(range(first, min(first + chunks_per_group, (len(encoded) + chunk_size - 1) // chunk_size)))
           if group == 0:
-              print(f'::notice title=APK_TRANSFER_META::name=app-release-unsigned.apk;bytes={len(data)};sha256={hashlib.sha256(data).hexdigest()}')
+              print(f'::notice title=APK_TRANSFER_META::name={apk.name};bytes={len(data)};sha256={hashlib.sha256(data).hexdigest()}')
           for index in selected:
               start = index * chunk_size
               print(f'::notice title=APK_TRANSFER_{index:04d}::{encoded[start:start + chunk_size]}')
