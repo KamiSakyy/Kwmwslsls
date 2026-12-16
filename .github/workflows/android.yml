@@ -70,6 +70,10 @@ jobs:
       - name: Test release versioning helper
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
+      - name: Run Android unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon --console=plain :app:testDebugUnitTest
+
       - name: Select install-compatible version
         id: version
         env:
@@ -139,6 +143,10 @@ jobs:
           tr -d ':' < "$RUNNER_TEMP/tsuyu-signature.txt" | tr '[:upper:]' '[:lower:]' | grep -F "4b800a80d306c1c9fd75aa22c3a8f730a692335ca05563e122ba4ebbd8cae16a"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/tsuyu-badging.txt"
           grep -F "package: name='ru.kwmwslsls.tsuyu.v2' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" "$RUNNER_TEMP/tsuyu-badging.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/tsuyu-manifest.txt"
+          for component in MainActivity DetailActivity PlayerActivity RoomActivity TsuyuDownloadService; do
+            grep -F "ru.kwmwslsls.tsuyu.$component" "$RUNNER_TEMP/tsuyu-manifest.txt"
+          done
 
       - name: Check release APK size
         id: apk-size
@@ -211,6 +219,40 @@ jobs:
         run: |
           echo 'The minified release APK exceeds the 5 MiB target.' >&2
           exit 1
+
+  smoke:
+    name: Android startup and player smoke test
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Download signed APK
+        uses: actions/download-artifact@v8
+        with:
+          name: tsuyu-release-${{ needs.build.outputs.version_name }}-signed
+          path: .smoke
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and exercise APK on Android 10
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          script: bash scripts/android_smoke.sh
+      - name: Upload smoke logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tsuyu-smoke-logcat
+          path: .scratch/smoke-logcat.txt
+          if-no-files-found: ignore
 
   export-apk:
     name: Export APK chunks ${{ matrix.group }}

@@ -320,12 +320,11 @@ public final class DetailActivity extends AppCompatActivity {
     }
 
     private void reloadPlayerVariants() {
-        if (!title.backend.startsWith("site") || UserStore.apiBase(this).isEmpty()) return;
         final int season = selectedSeason;
         final int episode = selectedEpisode;
         io.execute(() -> {
             List<Title.Variant> result = new ArrayList<>();
-            try { result = SiteApiClient.playerVariants(this, title, season, episode); } catch (Exception ignored) { }
+            try { result = ProviderApi.variants(this, title, season, episode); } catch (Exception ignored) { }
             List<Title.Variant> variants = result;
             main.post(() -> {
                 if (isFinishing() || selectedSeason != season || selectedEpisode != episode) return;
@@ -468,21 +467,20 @@ public final class DetailActivity extends AppCompatActivity {
             int season = selectedSeason;
             int episode = selectedEpisode;
             try {
-                if ("kodik".equals(title.backend)) {
-                    foundCuts = KodikApi.fetchCuts(title);
+                if ("kodik".equals(title.backend) || "demo".equals(title.backend) || "collaps".equals(title.backend) || "kinobox".equals(title.backend)) {
+                    try { foundCuts = KodikApi.fetchCuts(title); } catch (Exception ignored) { }
+                    if ("demo".equals(title.backend)) expanded = ProviderApi.detail(title);
                     if (!UserStore.apiBase(this).trim().isEmpty()) {
                         try {
                             expanded = SiteApiClient.resolveTitle(this, title);
-                            foundVariants = SiteApiClient.playerVariants(this, expanded, season, episode);
                             foundComments = SiteApiClient.comments(this, expanded);
-                            foundCuts.clear();
                         } catch (Exception ignored) { }
                     }
                 } else if (!UserStore.apiBase(this).trim().isEmpty()) {
                     expanded = SiteApiClient.detail(this, title);
-                    foundVariants = SiteApiClient.playerVariants(this, expanded, season, episode);
-                    foundComments = SiteApiClient.comments(this, expanded);
+                    try { foundComments = SiteApiClient.comments(this, expanded); } catch (Exception ignored) { }
                 }
+                foundVariants = ProviderApi.variants(this, expanded, season, episode);
             } catch (Exception ignored) { }
             Title finalExpanded = expanded;
             List<KodikApi.Cut> finalCuts = foundCuts;
@@ -494,7 +492,7 @@ public final class DetailActivity extends AppCompatActivity {
                 cuts = finalCuts;
                 siteVariants = finalVariants;
                 comments = finalComments;
-                if (selectedCut == null && !cuts.isEmpty()) selectedCut = cuts.get(0);
+                if (selectedCut == null && !cuts.isEmpty() && ("kodik".equals(title.backend) || title.iframeUrl.trim().isEmpty())) selectedCut = cuts.get(0);
                 if (selectedCut != null && !selectedCut.seasons.isEmpty()) {
                     boolean seasonFound = false;
                     for (Title.Season candidate : selectedCut.seasons) {
@@ -590,8 +588,7 @@ public final class DetailActivity extends AppCompatActivity {
                         ? "Серия " + episode : selected.title;
             } else url = title.iframeUrl;
         }
-        if ((url == null || url.trim().isEmpty()) && title.backend.startsWith("site")
-                && !UserStore.apiBase(this).trim().isEmpty()) {
+        if (url == null || url.trim().isEmpty()) {
             resolvePlayback(season, episode, episodeTitle);
             return;
         }
@@ -604,7 +601,7 @@ public final class DetailActivity extends AppCompatActivity {
             List<Title.Variant> sources = new ArrayList<>();
             String error = "Для этой серии API не вернул ссылку на плеер.";
             try {
-                sources = SiteApiClient.playerVariants(this, title, season, episode);
+                sources = ProviderApi.variants(this, title, season, episode);
             } catch (Exception e) { if (e.getMessage() != null) error = e.getMessage(); }
             List<Title.Variant> result = sources;
             String message = error;
@@ -647,7 +644,9 @@ public final class DetailActivity extends AppCompatActivity {
 
     private String episodeUrl(String base, int season, int episode) {
         if (base == null || base.trim().isEmpty()) return "";
-        String join = base.contains("?") ? "&" : "?";
-        return base + join + "season=" + season + "&episode=" + episode;
+        int hash = base.indexOf('#'); String fragment = hash < 0 ? "" : base.substring(hash); if (hash >= 0) base = base.substring(0, hash);
+        int question = base.indexOf('?'); String path = question < 0 ? base : base.substring(0, question); String old = question < 0 ? "" : base.substring(question + 1);
+        List<String> parts = new ArrayList<>(); for (String part : old.split("&")) { String name = part.split("=", 2)[0]; if (!part.isEmpty() && !"season".equalsIgnoreCase(name) && !"episode".equalsIgnoreCase(name)) parts.add(part); }
+        parts.add("season=" + season); parts.add("episode=" + episode); return path + "?" + android.text.TextUtils.join("&", parts) + fragment;
     }
 }

@@ -53,8 +53,9 @@ public final class KodikApi {
         else if ("dorama".equals(category)) {
             params.put("types", "foreign-serial");
             params.put("countries", "Корея Южная");
-        } else params.put("types", "foreign-serial");
-        params.put("sort", "kinopoisk_rating");
+        } else if ("all".equals(category)) params.put("types", "foreign-serial,foreign-movie,multi-part-film,anime-serial,anime-movie,cartoon-serial,cartoon-movie");
+        else params.put("types", "foreign-serial");
+        params.put("sort", "all".equals(category) ? "updated_at" : "kinopoisk_rating");
         params.put("order", "desc");
         params.put("limit", "60");
         return group(request("list", params).optJSONArray("results"));
@@ -123,7 +124,7 @@ public final class KodikApi {
             } catch (Exception error) {
                 last = error;
                 String message = error.getMessage() == null ? "" : error.getMessage().toLowerCase(Locale.ROOT);
-                if (message.contains("token") || message.contains("токен")) {
+                if (message.contains("token") || message.contains("токен") || message.contains("http 401") || message.contains("http 403")) {
                     tokenIndex = (index + 1) % ENCODED_TOKENS.length;
                     continue;
                 }
@@ -136,8 +137,8 @@ public final class KodikApi {
 
     private static JSONObject getJson(String rawUrl) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(rawUrl).openConnection();
-        connection.setConnectTimeout(12000);
-        connection.setReadTimeout(16000);
+        connection.setConnectTimeout(6500);
+        connection.setReadTimeout(8500);
         connection.setRequestMethod("GET");
         connection.setRequestProperty("Accept", "application/json");
         connection.setRequestProperty("User-Agent", "TSUYU-Android/1.0");
@@ -152,9 +153,11 @@ public final class KodikApi {
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                 body = output.toString(StandardCharsets.UTF_8.name());
             }
-            JSONObject json = new JSONObject(body);
-            if (status < 200 || status >= 300) throw new IllegalStateException("HTTP " + status + ": " + json.optString("error", ""));
-            return json;
+            if (status < 200 || status >= 300) {
+                try { JSONObject json = new JSONObject(body); throw new IllegalStateException("HTTP " + status + ": " + json.optString("error", "")); }
+                catch (org.json.JSONException ignored) { throw new IllegalStateException("HTTP " + status); }
+            }
+            return new JSONObject(body);
         } finally {
             connection.disconnect();
         }
@@ -210,7 +213,7 @@ public final class KodikApi {
         title.poster = first(material.optString("poster_url", ""), material.optString("anime_poster_url", ""));
         JSONArray shots = item.optJSONArray("screenshots");
         title.backdrop = shots != null && shots.length() > 0 ? shots.optString(0) : title.poster;
-        title.iframeUrl = item.optString("link", "");
+        title.iframeUrl = absolute(item.optString("link", ""));
         title.backend = "kodik";
         title.rating = material.optDouble("kinopoisk_rating", 0);
         title.imdbRating = material.optDouble("imdb_rating", 0);
@@ -247,7 +250,7 @@ public final class KodikApi {
                     Title.Episode episode = new Title.Episode();
                     episode.season = s;
                     episode.number = e;
-                    episode.url = cut.url + "?season=" + s + "&episode=" + e;
+                    episode.url = episodeUrl(cut.url, s, e);
                     season.episodes.add(episode);
                 }
                 cut.seasons.add(season);
@@ -325,7 +328,7 @@ public final class KodikApi {
             JSONArray shots = data.optJSONArray("screenshots");
             if (shots != null && shots.length() > 0) episode.still = shots.optString(0);
         }
-        if (episode.url == null || episode.url.trim().isEmpty()) episode.url = baseUrl + "?season=" + seasonNumber + "&episode=" + episode.number;
+        if (episode.url == null || episode.url.trim().isEmpty()) episode.url = episodeUrl(baseUrl, seasonNumber, episode.number);
         else episode.url = absolute(episode.url);
         return episode;
     }
@@ -374,6 +377,11 @@ public final class KodikApi {
             String value = array.optString(i, "").trim();
             if (!value.isEmpty() && !into.contains(value)) into.add(value);
         }
+    }
+
+    private static String episodeUrl(String base, int season, int episode) {
+        if (base == null || base.trim().isEmpty()) return "";
+        return base + (base.contains("?") ? "&" : "?") + "season=" + season + "&episode=" + episode;
     }
 
     private static String absolute(String value) {

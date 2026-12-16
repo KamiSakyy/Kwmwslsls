@@ -436,7 +436,11 @@ public final class PlayerActivity extends AppCompatActivity {
     private void startWebView(String url) {
         stopWebView();
         final int generation = ++webGeneration;
-        webView = new WebView(this);
+        try { webView = new WebView(this); } catch (Exception error) {
+            loading.setVisibility(View.GONE);
+            sourceHint.setText("WebView недоступен. Обновите Android System WebView и повторите.");
+            return;
+        }
         webView.setBackgroundColor(Color.BLACK);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -455,10 +459,10 @@ public final class PlayerActivity extends AppCompatActivity {
         settings.setSupportMultipleWindows(false);
         webView.addJavascriptInterface(new StreamBridge(this, generation), "TsuyuBridge");
         snifferScript = readSnifferScript();
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try { WebViewCompat.addDocumentStartJavaScript(webView, snifferScript, Collections.singleton("*")); }
-            catch (Exception ignored) { }
-        }
+        try {
+            if (!snifferScript.isEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+                WebViewCompat.addDocumentStartJavaScript(webView, snifferScript, Collections.singleton("*"));
+        } catch (Exception ignored) { }
         webView.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 if (request != null && request.getUrl() != null) observeStream(request.getUrl().toString(),
@@ -481,7 +485,7 @@ public final class PlayerActivity extends AppCompatActivity {
                 injectSniffer(view);
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
-                if (webView == view && generation == webGeneration && request.isForMainFrame()) {
+                if (webView == view && generation == webGeneration && request != null && request.isForMainFrame()) {
                     loading.setVisibility(View.GONE);
                     sourceHint.setText("Источник не загрузился. Попробуйте сменить озвучку или провайдера.");
                 }
@@ -658,7 +662,7 @@ public final class PlayerActivity extends AppCompatActivity {
     private void loadSourceOptions() {
         final int generation = ++optionsGeneration;
         if (offlinePlayback) return;
-        if ("kodik".equals(title.backend)) {
+        if ("kodik".equals(title.backend) || "demo".equals(title.backend) || "collaps".equals(title.backend) || "kinobox".equals(title.backend)) {
             io.execute(() -> {
                 List<KodikApi.Cut> found = new ArrayList<>();
                 try { found = KodikApi.fetchCuts(title); } catch (Exception ignored) { }
@@ -673,18 +677,18 @@ public final class PlayerActivity extends AppCompatActivity {
                     setDownloadState();
                 });
             });
-        } else if (!UserStore.apiBase(this).trim().isEmpty()) {
-            io.execute(() -> {
-                List<Title.Variant> found = new ArrayList<>();
-                try { found = SiteApiClient.playerVariants(this, title, season, episode); } catch (Exception ignored) { }
-                List<Title.Variant> result = found;
-                main.post(() -> {
-                    if (isFinishing() || generation != optionsGeneration) return;
-                    siteVariants = result;
-                    setDownloadState();
-                });
-            });
         }
+        io.execute(() -> {
+            List<Title.Variant> found = new ArrayList<>();
+            try { found = ProviderApi.variants(this, title, season, episode); } catch (Exception ignored) { }
+            List<Title.Variant> result = found;
+            main.post(() -> {
+                if (isFinishing() || generation != optionsGeneration) return;
+                siteVariants = result;
+                if (sourceUrl.isEmpty() && !result.isEmpty()) loadSource(result.get(0).url, result.get(0).title);
+                setDownloadState();
+            });
+        });
     }
 
     private void showEpisodeChoices() {
@@ -740,7 +744,10 @@ public final class PlayerActivity extends AppCompatActivity {
 
     private String episodeUrl(String base, int seasonNumber, int episodeNumber) {
         if (base == null || base.trim().isEmpty()) return "";
-        return base + (base.contains("?") ? "&" : "?") + "season=" + seasonNumber + "&episode=" + episodeNumber;
+        int hash = base.indexOf('#'); String fragment = hash < 0 ? "" : base.substring(hash); if (hash >= 0) base = base.substring(0, hash);
+        int question = base.indexOf('?'); String path = question < 0 ? base : base.substring(0, question); String old = question < 0 ? "" : base.substring(question + 1);
+        List<String> parts = new ArrayList<>(); for (String part : old.split("&")) { String name = part.split("=", 2)[0]; if (!part.isEmpty() && !"season".equalsIgnoreCase(name) && !"episode".equalsIgnoreCase(name)) parts.add(part); }
+        parts.add("season=" + seasonNumber); parts.add("episode=" + episodeNumber); return path + "?" + android.text.TextUtils.join("&", parts) + fragment;
     }
 
     private void showAudioOptions() {
@@ -781,6 +788,7 @@ public final class PlayerActivity extends AppCompatActivity {
             urls.add(cut.url);
         }
         for (Title.Variant v : siteVariants) {
+            if (v.url == null || v.url.trim().isEmpty() || urls.contains(v.url)) continue;
             labels.add(v.title + (v.quality.trim().isEmpty() ? "" : " · " + v.quality));
             urls.add(v.url);
         }

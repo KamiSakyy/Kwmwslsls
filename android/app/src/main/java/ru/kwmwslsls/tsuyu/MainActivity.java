@@ -247,12 +247,7 @@ public final class MainActivity extends AppCompatActivity {
         io.execute(() -> {
             List<Title> remote = new ArrayList<>();
             try {
-                String base = UserStore.apiBase(this);
-                if (!base.trim().isEmpty()) remote = SiteApiClient.catalog(this, category, null, catalogSort, genreFilter);
-                if (remote.isEmpty()) {
-                    if ("all".equals(category)) remote = KodikApi.latestDramas();
-                    else remote = KodikApi.category(category);
-                }
+                remote = ProviderApi.catalog(this, category, "", catalogSort, genreFilter);
             } catch (Exception ignored) {
             }
             boolean receivedRemote = !remote.isEmpty();
@@ -276,8 +271,7 @@ public final class MainActivity extends AppCompatActivity {
         io.execute(() -> {
             List<Title> result = new ArrayList<>();
             try {
-                if (!UserStore.apiBase(this).trim().isEmpty()) result = SiteApiClient.catalog(this, category, query, catalogSort, genreFilter);
-                if (result.isEmpty()) result = KodikApi.search(query);
+                result = ProviderApi.catalog(this, category, query, catalogSort, genreFilter);
             } catch (Exception ignored) {
             }
             List<Title> localMatches = new ArrayList<>();
@@ -930,7 +924,7 @@ public final class MainActivity extends AppCompatActivity {
                     renderProfile();
                 }).show());
         body.addView(Ui.sectionTitle(this, "О TSUYU"));
-        TextView about = Ui.text(this, "Нативное Android-приложение на Java и XML · Media3 1.11.1 · тёмная тема и яркие синие акценты. Каталог, поиск, аккаунт, коллекция, история, обсуждения и комнаты подключаются к одному из API-сайтов из комплекта.", 12, Ui.SECONDARY, false);
+        TextView about = Ui.text(this, "Нативное Android-приложение · Media3 1.11.1. Каталог и плееры: Kodik, Collaps, Kinobox и Alloha. Аккаунт, коллекция, история, комментарии и комнаты доступны при подключении вашего сайта.", 12, Ui.SECONDARY, false);
         about.setLineSpacing(Ui.dp(this, 3), 1f);
         about.setPadding(Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14));
         about.setBackground(Ui.shape(Ui.SURFACE, 10, this));
@@ -1173,7 +1167,7 @@ public final class MainActivity extends AppCompatActivity {
         input.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         input.setBackground(Ui.strokeShape(Ui.RAISED, 8, Ui.LINE, this));
         LinearLayout box = Ui.column(this);
-        TextView help = Ui.text(this, "Укажите корневой HTTPS-адрес любого из двух развернутых сайтов. TSUYU определит формат каталога и подключит поиск, тайтлы, плееры, аккаунт, коллекцию, историю, комментарии и комнаты.", 12, Ui.SECONDARY, false);
+        TextView help = Ui.text(this, "Публичные API Kodik, Collaps и Kinobox/Alloha уже подключены. Для аккаунта, истории, комментариев и комнат можно дополнительно указать HTTPS-адрес одного из двух развёрнутых сайтов. TSUYU определит формат API автоматически.", 12, Ui.SECONDARY, false);
         help.setLineSpacing(Ui.dp(this, 2), 1f);
         box.addView(help);
         LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(-1, -2);

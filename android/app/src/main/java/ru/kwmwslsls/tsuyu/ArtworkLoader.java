@@ -20,6 +20,13 @@ public final class ArtworkLoader {
 
     public static void load(ImageView view, String rawUrl, Runnable ready) {
         if (view == null) return;
+        try { loadSafe(view, rawUrl, ready); } catch (Exception ignored) {
+            try { view.setImageResource(R.drawable.bg_poster_placeholder); } catch (Exception ignoredAgain) { }
+            if (ready != null) ready.run();
+        }
+    }
+
+    private static void loadSafe(ImageView view, String rawUrl, Runnable ready) {
         String key = rawUrl == null ? "" : rawUrl.trim();
         if (key.startsWith("//")) key = "https:" + key;
         if (!key.startsWith("https://")) {

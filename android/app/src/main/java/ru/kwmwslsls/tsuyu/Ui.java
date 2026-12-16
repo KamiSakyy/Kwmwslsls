@@ -151,12 +151,13 @@ public final class Ui {
     public static void pop(View view) {
         if (view == null) return;
         if (!motionEnabled(view.getContext())) return;
-        view.animate().cancel();
-        view.setScaleX(0.88f);
-        view.setScaleY(0.88f);
-        SpringForce spring = new SpringForce(1f).setDampingRatio(SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM);
-        new SpringAnimation(view, DynamicAnimation.SCALE_X).setSpring(spring).start();
-        new SpringAnimation(view, DynamicAnimation.SCALE_Y).setSpring(spring).start();
+        try {
+            view.animate().cancel();
+            view.setScaleX(0.88f);
+            view.setScaleY(0.88f);
+            new SpringAnimation(view, DynamicAnimation.SCALE_X).setSpring(new SpringForce(1f).setDampingRatio(SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM)).start();
+            new SpringAnimation(view, DynamicAnimation.SCALE_Y).setSpring(new SpringForce(1f).setDampingRatio(SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM)).start();
+        } catch (Exception ignored) { view.setScaleX(1f); view.setScaleY(1f); }
     }
 
     public static void reveal(View view) {
@@ -172,9 +173,11 @@ public final class Ui {
         if (parent == null || next == null) return;
         if (parent.getChildCount() == 1 && parent.getChildAt(0) == next) return;
         if (motionEnabled(parent.getContext()) && parent.getChildCount() > 0) {
-            AutoTransition transition = new AutoTransition();
-            transition.setDuration(220);
-            TransitionManager.beginDelayedTransition(parent, transition);
+            try {
+                AutoTransition transition = new AutoTransition();
+                transition.setDuration(220);
+                TransitionManager.beginDelayedTransition(parent, transition);
+            } catch (Exception ignored) { }
         }
         parent.removeAllViews();
         parent.addView(next, new FrameLayoutParams());

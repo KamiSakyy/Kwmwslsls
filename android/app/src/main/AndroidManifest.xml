@@ -14,19 +14,19 @@
         android:theme="@style/Theme.Tsuyu"
         android:usesCleartextTraffic="false">
         <activity
-            android:name=".PlayerActivity"
+            android:name="ru.kwmwslsls.tsuyu.PlayerActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize"
             android:exported="false"
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true" />
         <activity
-            android:name=".DetailActivity"
+            android:name="ru.kwmwslsls.tsuyu.DetailActivity"
             android:exported="false" />
         <activity
-            android:name=".RoomActivity"
+            android:name="ru.kwmwslsls.tsuyu.RoomActivity"
             android:exported="false" />
         <activity
-            android:name=".MainActivity"
+            android:name="ru.kwmwslsls.tsuyu.MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTop">
@@ -36,7 +36,7 @@
             </intent-filter>
         </activity>
         <service
-            android:name=".TsuyuDownloadService"
+            android:name="ru.kwmwslsls.tsuyu.TsuyuDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync">
             <intent-filter>
