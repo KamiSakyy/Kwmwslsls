@@ -45,7 +45,7 @@ def certificate_fingerprint(keystore: Path, env_file: Path) -> str:
     ).stdout
     result = subprocess.run(
         ["openssl", "x509", "-noout", "-fingerprint", "-sha256"],
-        input=certificate, capture_output=True, text=True, check=True,
+        input=certificate.decode("ascii"), capture_output=True, text=True, check=True,
     )
     return result.stdout.strip().replace("sha256 Fingerprint=", "").replace("SHA256 Fingerprint=", "")
 
