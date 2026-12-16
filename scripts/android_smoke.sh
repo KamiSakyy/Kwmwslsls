@@ -15,6 +15,7 @@ capture() {
   adb shell dumpsys activity activities > .scratch/smoke-activities.txt 2>&1 || true
   adb shell dumpsys activity top > .scratch/smoke-top.txt 2>&1 || true
   adb shell dumpsys window windows > .scratch/smoke-windows.txt 2>&1 || true
+  adb logcat -b crash -d -v threadtime > .scratch/smoke-crash.txt 2>&1 || true
   adb shell dumpsys meminfo ru.kwmwslsls.tsuyu.v2 > .scratch/smoke-meminfo.txt 2>&1 || true
   adb shell ps -A > .scratch/smoke-processes.txt 2>&1 || true
   adb shell uiautomator dump /sdcard/tsuyu-window.xml >/dev/null 2>&1 || true
@@ -42,12 +43,14 @@ finish() {
   local status=$?
   capture
   if (( status != 0 )); then
-    annotate_bundle .scratch/smoke-logcat.txt 'FATAL|AndroidRuntime|crash|Crash|ANR|Process.*(died|killed)|Killing|lowmemory|Unable to find explicit activity|ClassNotFound|InflateException|INSTALL_FAILED|Force finishing|am_proc_died|am_crash|am_kill|WebView.*(error|fail)|chromium.*(error|fail)' 'Android crash diagnostic' 18
-    annotate_bundle .scratch/smoke-logcat.txt 'TSUYU|ActivityManager.*ru.kwmwslsls|ActivityTaskManager.*ru.kwmwslsls|ActivityManager.*(Killing|Force finishing|has died)|ActivityTaskManager.*(Killing|Force finishing|has died)' 'Android TSUYU diagnostic' 26
+    annotate_bundle .scratch/smoke-crash.txt 'FATAL|Fatal signal|AndroidRuntime|crash|Crash|ru.kwmwslsls|signal|ANR' 'Android crash buffer diagnostic' 12
+    annotate_bundle .scratch/smoke-logcat.txt 'FATAL|Fatal signal|signal [0-9]|crash_dump|AndroidRuntime.*(FATAL|Exception|Error|ru.kwmwslsls)|ANR|am_crash|am_proc_died.*ru.kwmwslsls|am_kill.*ru.kwmwslsls|Killing.*ru.kwmwslsls|Process.*ru.kwmwslsls|Unable to find explicit activity|ClassNotFound|InflateException|INSTALL_FAILED|Force finishing.*ru.kwmwslsls|WebView.*(error|fail|crash)|chromium.*(error|fail|crash)' 'Android crash diagnostic' 20
+    annotate_bundle .scratch/smoke-logcat.txt 'TSUYU' 'Android TSUYU diagnostic' 28
+    annotate_bundle .scratch/smoke-logcat.txt 'ActivityManager.*ru.kwmwslsls|ActivityTaskManager.*ru.kwmwslsls|ActivityManager.*(Force finishing|has died).*ru.kwmwslsls|ActivityTaskManager.*(Force finishing|has died).*ru.kwmwslsls' 'Android app activity diagnostic' 14
     annotate_bundle .scratch/smoke-activities.txt 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity|realActivity=.*ru.kwmwslsls|app=ProcessRecord|mCurrentFocus' 'Android activity diagnostic' 12
     annotate_bundle .scratch/smoke-state.txt 'SMOKE' 'Android smoke state' 12
-    annotate_bundle .scratch/smoke-windows.txt 'mCurrentFocus|mFocusedApp|ru.kwmwslsls' 'Android window diagnostic' 8
-    annotate_bundle .scratch/smoke-processes.txt 'ru.kwmwslsls|webview|chromium' 'Android process diagnostic' 8
+    annotate_bundle .scratch/smoke-windows.txt 'mCurrentFocus|mFocusedApp|ru.kwmwslsls' 'Android window diagnostic' 6
+    annotate_bundle .scratch/smoke-processes.txt 'ru.kwmwslsls|webview|chromium' 'Android process diagnostic' 6
     python3 - <<'PYUI'
 import xml.etree.ElementTree as ET
 try:

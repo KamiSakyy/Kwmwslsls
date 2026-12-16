@@ -501,41 +501,8 @@ public final class PlayerActivity extends AppCompatActivity {
             if (!snifferScript.isEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
                 WebViewCompat.addDocumentStartJavaScript(webView, snifferScript, Collections.singleton("*"));
         } catch (Exception ignored) { }
-        webView.setWebViewClient(new WebViewClient() {
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                if (request != null && request.getUrl() != null) observeStream(request.getUrl().toString(),
-                        StreamSniffer.header(request.getRequestHeaders(), "Accept"), request.getRequestHeaders(), view.getUrl(), generation);
-                return null;
-            }
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view, String requestUrl) {
-                observeStream(requestUrl, "", null, view.getUrl(), generation);
-                return null;
-            }
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return request == null || request.getUrl() == null || !isSafeHttpUrl(request.getUrl().toString());
-            }
-            @Override public void onPageStarted(WebView view, String pageUrl, android.graphics.Bitmap favicon) {
-                if (webView == view && generation == webGeneration) loading.setVisibility(View.VISIBLE);
-            }
-            @Override public void onPageFinished(WebView view, String pageUrl) {
-                if (webView != view || generation != webGeneration) return;
-                loading.setVisibility(View.GONE);
-                injectSniffer(view);
-            }
-            @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
-                if (webView == view && generation == webGeneration && request != null && request.isForMainFrame()) {
-                    loading.setVisibility(View.GONE);
-                    if (!tryNextProvider()) sourceHint.setText("Источник не загрузился. Попробуйте сменить озвучку или провайдера.");
-                }
-            }
-            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-                if (webView == view && generation == webGeneration && request != null && request.isForMainFrame()
-                        && response != null && response.getStatusCode() >= 400) {
-                    loading.setVisibility(View.GONE);
-                    if (!tryNextProvider()) sourceHint.setText("Источник вернул HTTP " + response.getStatusCode() + ". Попробуйте другого провайдера.");
-                }
-            }
-        });
+        webView.setWebViewClient(Build.VERSION.SDK_INT >= 26
+                ? new RendererAwareWebClient(generation) : new ProviderWebClient(generation));
         webView.setDownloadListener((downloadUrl, userAgent, contentDisposition, mime, length) -> {
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("User-Agent", userAgent);
@@ -548,6 +515,67 @@ public final class PlayerActivity extends AppCompatActivity {
         });
         playerSurface.addView(webView, 0, new FrameLayout.LayoutParams(-1, -1));
         webView.loadUrl(url);
+    }
+
+    private class ProviderWebClient extends WebViewClient {
+        final int generation;
+        ProviderWebClient(int generation) { this.generation = generation; }
+
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            if (request != null && request.getUrl() != null) observeStream(request.getUrl().toString(),
+                    StreamSniffer.header(request.getRequestHeaders(), "Accept"), request.getRequestHeaders(), view.getUrl(), generation);
+            return null;
+        }
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, String requestUrl) {
+            observeStream(requestUrl, "", null, view.getUrl(), generation);
+            return null;
+        }
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            return request == null || request.getUrl() == null || !isSafeHttpUrl(request.getUrl().toString());
+        }
+        @Override public void onPageStarted(WebView view, String pageUrl, android.graphics.Bitmap favicon) {
+            if (webView == view && generation == webGeneration) {
+                android.util.Log.i("TSUYU", "PlayerActivity WebView page started: " + pageUrl);
+                loading.setVisibility(View.VISIBLE);
+            }
+        }
+        @Override public void onPageFinished(WebView view, String pageUrl) {
+            if (webView != view || generation != webGeneration) return;
+            android.util.Log.i("TSUYU", "PlayerActivity WebView page finished: " + pageUrl);
+            loading.setVisibility(View.GONE);
+            injectSniffer(view);
+        }
+        @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+            if (webView == view && generation == webGeneration && request != null && request.isForMainFrame()) {
+                android.util.Log.w("TSUYU", "PlayerActivity WebView main error: " + (error == null ? -1 : error.getErrorCode()));
+                loading.setVisibility(View.GONE);
+                if (!tryNextProvider()) sourceHint.setText("Источник не загрузился. Попробуйте сменить озвучку или провайдера.");
+            }
+        }
+        @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+            if (webView == view && generation == webGeneration && request != null && request.isForMainFrame()
+                    && response != null && response.getStatusCode() >= 400) {
+                android.util.Log.w("TSUYU", "PlayerActivity WebView HTTP: " + response.getStatusCode());
+                loading.setVisibility(View.GONE);
+                if (!tryNextProvider()) sourceHint.setText("Источник вернул HTTP " + response.getStatusCode() + ". Попробуйте другого провайдера.");
+            }
+        }
+    }
+
+    private final class RendererAwareWebClient extends ProviderWebClient {
+        RendererAwareWebClient(int generation) { super(generation); }
+        @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+            boolean crashed = detail != null && detail.didCrash();
+            android.util.Log.e("TSUYU", "PlayerActivity WebView renderer gone; crashed=" + crashed);
+            if (webView != view || generation != webGeneration) return true;
+            webGeneration++;
+            webView = null;
+            try { if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view); } catch (Exception ignored) { }
+            try { view.destroy(); } catch (Exception | LinkageError ignored) { }
+            loading.setVisibility(View.GONE);
+            if (!tryNextProvider()) sourceHint.setText("Плеер источника остановился. Попробуйте другой источник или перезапустите просмотр.");
+            return true;
+        }
     }
 
     private boolean tryNextProvider() {

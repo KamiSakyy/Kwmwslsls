@@ -263,6 +263,7 @@ jobs:
             .scratch/smoke-player-activities.txt
             .scratch/smoke-meminfo.txt
             .scratch/smoke-processes.txt
+            .scratch/smoke-crash.txt
           if-no-files-found: ignore
 
   export-apk:
