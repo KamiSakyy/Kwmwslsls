@@ -42,7 +42,7 @@ jobs:
         run: sdkmanager --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Test release versioning helper
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
@@ -74,10 +74,24 @@ jobs:
 
       - name: Assemble optimized release APK
         working-directory: android
-        run: >-
-          ./gradlew --no-daemon --stacktrace :app:assembleRelease
-          -PappVersionName='${{ steps.version.outputs.version }}'
-          -PappVersionCode='${{ steps.version.outputs.code }}'
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease \
+            -PappVersionName='${{ steps.version.outputs.version }}' \
+            -PappVersionCode='${{ steps.version.outputs.code }}' > ../gradle-build.log 2>&1
+          result=$?
+          cat ../gradle-build.log
+          if (( result != 0 )); then
+            {
+              echo '### Gradle release build failed'
+              echo 'The following is the tail of the Gradle output:'
+              echo '```text'
+              tail -n 220 ../gradle-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$result"
 
       - name: Check release APK size
         id: apk-size
