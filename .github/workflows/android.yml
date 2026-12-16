@@ -251,7 +251,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: tsuyu-smoke-logcat
-          path: .scratch/smoke-logcat.txt
+          path: |
+            .scratch/smoke-logcat.txt
+            .scratch/smoke-ui.xml
+            .scratch/smoke-activities.txt
           if-no-files-found: ignore
 
   export-apk:
