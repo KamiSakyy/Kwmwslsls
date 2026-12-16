@@ -45,7 +45,7 @@ finish() {
   if (( status != 0 )); then
     annotate_bundle .scratch/smoke-crash.txt 'FATAL|Fatal signal|AndroidRuntime|crash|Crash|ru.kwmwslsls|signal|ANR|jni_android|Java exception|System.err|java.lang' 'Android crash buffer diagnostic' 12
     annotate_bundle .scratch/smoke-logcat.txt 'FATAL|Fatal signal|signal [0-9]|crash_dump|AndroidRuntime.*(FATAL|Exception|Error|ru.kwmwslsls)|ANR|am_crash|am_proc_died.*ru.kwmwslsls|am_kill.*ru.kwmwslsls|Killing.*ru.kwmwslsls|Process.*ru.kwmwslsls|Unable to find explicit activity|ClassNotFound|InflateException|INSTALL_FAILED|Force finishing.*ru.kwmwslsls|WebView.*(error|fail|crash|method)|chromium.*(error|fail|crash)|jni_android|Java exception|System.err|java.lang' 'Android crash diagnostic' 20
-    annotate_bundle .scratch/smoke-logcat.txt 'TSUYU' 'Android TSUYU diagnostic' 28
+    annotate_bundle .scratch/smoke-logcat.txt 'TSUYU' 'Android TSUYU diagnostic' 30
     annotate_bundle .scratch/smoke-logcat.txt 'ActivityManager.*ru.kwmwslsls|ActivityTaskManager.*ru.kwmwslsls|ActivityManager.*(Force finishing|has died).*ru.kwmwslsls|ActivityTaskManager.*(Force finishing|has died).*ru.kwmwslsls' 'Android app activity diagnostic' 14
     annotate_bundle .scratch/smoke-activities.txt 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity|realActivity=.*ru.kwmwslsls|app=ProcessRecord|mCurrentFocus' 'Android activity diagnostic' 12
     annotate_bundle .scratch/smoke-state.txt 'SMOKE' 'Android smoke state' 12
@@ -149,3 +149,28 @@ sleep 5
 assert_alive
 assert_activity ru.kwmwslsls.tsuyu.PlayerActivity
 echo 'Android smoke: MainActivity -> DetailActivity -> PlayerActivity passed.'
+
+# Verify real decoding and playback independently of external provider availability.
+fixture=/sdcard/Android/data/ru.kwmwslsls.tsuyu.v2/files/tsuyu-smoke.mp4
+adb shell mkdir -p /sdcard/Android/data/ru.kwmwslsls.tsuyu.v2/files
+adb push scripts/fixtures/tsuyu-smoke.mp4 "$fixture"
+adb shell chmod 0644 "$fixture" || true
+adb shell am force-stop ru.kwmwslsls.tsuyu.v2
+adb shell am start -W -n ru.kwmwslsls.tsuyu.v2/ru.kwmwslsls.tsuyu.PlayerActivity \
+  --es source_url "file://$fixture" --es source_mime video/mp4 --ez offline true
+assert_activity ru.kwmwslsls.tsuyu.PlayerActivity
+native_played=false
+for _ in $(seq 1 18); do
+  if adb logcat -d -v brief | grep -E 'PlayerActivity native (state=4 position=[1-9]|playing=true position=[1-9])' >/dev/null; then native_played=true; break; fi
+  if adb logcat -d -v brief | grep -F 'PlayerActivity native playback error' >/dev/null; then break; fi
+  sleep 1
+done
+capture
+cp .scratch/smoke-current-ui.xml .scratch/smoke-native-ui.xml || true
+if [[ "$native_played" != true ]]; then
+  echo '::error title=Android smoke::Native fixture did not advance or finish playback'
+  echo 'Native fixture did not advance or finish playback' >&2
+  exit 1
+fi
+assert_alive
+echo 'Android smoke: native MP4 playback advanced or finished.'

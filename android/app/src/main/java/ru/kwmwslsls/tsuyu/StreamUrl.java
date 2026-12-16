@@ -27,10 +27,26 @@ public final class StreamUrl {
         } catch (Exception ignored) { return ""; }
     }
 
+    /** Only app-owned local media may be opened by the offline player, never by WebView. */
+    public static boolean isLocalFile(String raw) {
+        if (raw == null) return false;
+        try {
+            URI uri = new URI(raw.trim());
+            if (!"file".equalsIgnoreCase(uri.getScheme()) || uri.getHost() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) return false;
+            String path = uri.getPath();
+            if (path == null || !path.startsWith("/")) return false;
+            for (String part : path.split("/")) if (part.equals("..") || part.equals(".")) return false;
+            return path.startsWith("/sdcard/Android/data/ru.kwmwslsls.tsuyu.v2/files/")
+                    || path.startsWith("/storage/emulated/0/Android/data/ru.kwmwslsls.tsuyu.v2/files/")
+                    || path.startsWith("/data/user/0/ru.kwmwslsls.tsuyu.v2/files/")
+                    || path.startsWith("/data/data/ru.kwmwslsls.tsuyu.v2/files/");
+        } catch (Exception ignored) { return false; }
+    }
+
     public static Kind kind(String raw) { return kind(raw, ""); }
 
     public static Kind kind(String raw, String mime) {
-        String url = normalize(raw);
+        String url = isLocalFile(raw) ? raw.trim() : normalize(raw);
         if (url.isEmpty()) return Kind.NONE;
         try {
             URI uri = new URI(url);
@@ -64,7 +80,7 @@ public final class StreamUrl {
     }
 
     public static String mediaUrl(String raw, String mime) {
-        String url = normalize(raw);
+        String url = isLocalFile(raw) ? raw.trim() : normalize(raw);
         if (url.isEmpty()) return "";
         try {
             URI uri = new URI(url);

@@ -19,6 +19,19 @@ public final class StreamUrlTest {
         assertEquals("", StreamUrl.normalize("not a URL"));
     }
 
+    @Test public void recognizesOnlyAppOwnedLocalFiles() {
+        String local = "file:///sdcard/Android/data/ru.kwmwslsls.tsuyu.v2/files/test.mp4";
+        assertTrue(StreamUrl.isLocalFile(local));
+        assertEquals(StreamUrl.Kind.MP4, StreamUrl.kind(local));
+        assertEquals(local, StreamUrl.mediaUrl(local, "video/mp4"));
+        assertTrue(StreamUrl.isLocalFile("file:///data/user/0/ru.kwmwslsls.tsuyu.v2/files/test.mp4"));
+        assertFalse(StreamUrl.isLocalFile("file:///sdcard/Download/test.mp4"));
+        assertFalse(StreamUrl.isLocalFile("file:///sdcard/Android/data/ru.kwmwslsls.tsuyu.v2/files/../private.mp4"));
+        assertFalse(StreamUrl.isLocalFile("file:///sdcard/Android/data/ru.kwmwslsls.tsuyu.v2/files/%2e%2e/private.mp4"));
+        assertFalse(StreamUrl.isLocalFile("file://remote/sdcard/Android/data/ru.kwmwslsls.tsuyu.v2/files/test.mp4"));
+        assertEquals("", StreamUrl.normalize(local));
+    }
+
     @Test public void classifiesMediaManifestsAndSegments() {
         assertEquals(StreamUrl.Kind.HLS, StreamUrl.kind("https://cdn.example/master.m3u8?token=1"));
         assertEquals(StreamUrl.Kind.DASH, StreamUrl.kind("https://cdn.example/manifest.mpd"));

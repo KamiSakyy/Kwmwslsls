@@ -70,6 +70,14 @@ class ReferenceApiTests(unittest.TestCase):
         self.assertIn("catch (Exception | LinkageError", intercept)
         self.assertIn("private volatile String webPageUrl", source)
 
+    def test_native_playback_fixture_is_small_and_valid_mp4(self):
+        fixture = ROOT / 'scripts/fixtures/tsuyu-smoke.mp4'
+        data = fixture.read_bytes()
+        self.assertTrue(0 < len(data) < 150000)
+        self.assertEqual(b'ftyp', data[4:8])
+        self.assertIn(b'mdat', data)
+        self.assertIn(b'moov', data)
+
     def test_manifest_components_are_fully_qualified(self):
         import xml.etree.ElementTree as ET
         root = ET.parse(ROOT / 'android/app/src/main/AndroidManifest.xml').getroot()

@@ -164,9 +164,10 @@ public final class PlayerActivity extends AppCompatActivity {
             title = Title.fromJson(new JSONObject(getIntent().getStringExtra(EXTRA_TITLE) == null
                     ? "{}" : getIntent().getStringExtra(EXTRA_TITLE)));
         } catch (Exception ignored) { title = new Title(); }
+        offlinePlayback = getIntent().getBooleanExtra(EXTRA_OFFLINE, false);
         sourceUrl = getIntent().getStringExtra(EXTRA_URL);
         if (sourceUrl == null || sourceUrl.trim().isEmpty()) sourceUrl = title.iframeUrl;
-        sourceUrl = StreamUrl.normalize(sourceUrl);
+        sourceUrl = normalizeSource(sourceUrl);
         sourceMime = getIntent().getStringExtra(EXTRA_MIME);
         if (sourceMime == null) sourceMime = "";
         season = Math.max(1, getIntent().getIntExtra(EXTRA_SEASON, 1));
@@ -176,7 +177,6 @@ public final class PlayerActivity extends AppCompatActivity {
         wantedCutId = getIntent().getIntExtra(EXTRA_CUT_ID, -1);
         roomCode = getIntent().getStringExtra(EXTRA_ROOM_CODE);
         if (roomCode == null) roomCode = "";
-        offlinePlayback = getIntent().getBooleanExtra(EXTRA_OFFLINE, false);
         setContentView(R.layout.activity_player);
         android.util.Log.i("TSUYU", "PlayerActivity layout inflated");
         Ui.edgeToEdge(this, findViewById(R.id.player_root));
@@ -339,10 +339,14 @@ public final class PlayerActivity extends AppCompatActivity {
         setDownloadState();
     }
 
+    private String normalizeSource(String raw) {
+        return offlinePlayback && StreamUrl.isLocalFile(raw) ? raw.trim() : StreamUrl.normalize(raw);
+    }
+
     private void loadSource(String url, String label) { loadSource(url, label, false, ""); }
 
     private void loadSource(String rawUrl, String label, boolean preserveSniff, String mime) {
-        String url = StreamUrl.normalize(rawUrl);
+        String url = normalizeSource(rawUrl);
         if (url.isEmpty()) {
             stopWebView();
             releasePlayer();
@@ -404,12 +408,15 @@ public final class PlayerActivity extends AppCompatActivity {
             player = new ExoPlayer.Builder(this)
                     .setTrackSelector(trackSelector)
                     .setMediaSourceFactory(new DefaultMediaSourceFactory(this)
-                            .setDataSourceFactory(DownloadCenter.playerDataSource(this, offlinePlayback)))
+                            .setDataSourceFactory(StreamUrl.isLocalFile(url)
+                                    ? new androidx.media3.datasource.DefaultDataSource.Factory(this)
+                                    : DownloadCenter.playerDataSource(this, offlinePlayback)))
                     .build();
             playerView.setPlayer(player);
             timeline.setPlayer(player);
             player.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int state) {
+                    android.util.Log.i("TSUYU", "PlayerActivity native state=" + state + " position=" + (player == null ? 0 : player.getCurrentPosition()));
                     loading.setVisibility(state == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
                     if (state == Player.STATE_ENDED) {
                         playPause.setText("▶");
@@ -420,6 +427,7 @@ public final class PlayerActivity extends AppCompatActivity {
                     updateProgress();
                 }
                 @Override public void onIsPlayingChanged(boolean playing) {
+                    android.util.Log.i("TSUYU", "PlayerActivity native playing=" + playing + " position=" + (player == null ? 0 : player.getCurrentPosition()));
                     playPause.setText(playing ? "Ⅱ" : "▶");
                     playPause.setContentDescription(getString(playing ? R.string.player_pause : R.string.player_play));
                     setKeepScreenOn(playing);
@@ -438,6 +446,7 @@ public final class PlayerActivity extends AppCompatActivity {
                     }
                 }
                 @Override public void onPlayerError(androidx.media3.common.PlaybackException error) {
+                    android.util.Log.e("TSUYU", "PlayerActivity native playback error", error);
                     loading.setVisibility(View.GONE);
                     setKeepScreenOn(false);
                     if (!tryNextProvider()) Ui.toast(PlayerActivity.this, "Не удалось воспроизвести поток. Попробуйте другой источник.");
