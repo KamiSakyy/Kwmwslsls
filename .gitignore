@@ -19,6 +19,7 @@ android/keystore/
 # Local handoff binaries; generated separately from source commits
 /handoff/*
 !/handoff/.gitkeep
+!/handoff/README.md
 
 # Scratch assets and parser/test environments
 .scratch/
