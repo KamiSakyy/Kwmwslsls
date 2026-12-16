@@ -12,7 +12,7 @@ on:
         required: false
         type: string
       transfer_apk:
-        description: Emit the unsigned APK as small check annotations so the sandbox can package a locally signed handoff.
+        description: Emit the unsigned APK in check annotations so the sandbox can package a locally signed handoff.
         required: false
         type: boolean
         default: false
@@ -28,6 +28,9 @@ jobs:
   build:
     name: Minified Android release
     runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.version.outputs.version }}
+      transfer_groups: ${{ steps.apk-size.outputs.transfer_groups }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -122,6 +125,16 @@ jobs:
           fi
           bytes="$(stat -c '%s' "$apk")"
           echo "bytes=$bytes" >> "$GITHUB_OUTPUT"
+          encoded_bytes=$(( ((bytes + 2) / 3) * 4 ))
+          chunks=$(( (encoded_bytes + 3999) / 4000 ))
+          groups=$(( (chunks + 8) / 9 ))
+          group_ids='['
+          for ((i = 0; i < groups; i++)); do
+            [[ "$i" -eq 0 ]] || group_ids+=','
+            group_ids+="$i"
+          done
+          group_ids+=']'
+          echo "transfer_groups=$group_ids" >> "$GITHUB_OUTPUT"
           if (( bytes > 5000000 )); then
             echo "::warning::APK is $bytes bytes; the target is at most 5,000,000 bytes."
             echo 'over_limit=true' >> "$GITHUB_OUTPUT"
@@ -129,26 +142,6 @@ jobs:
             echo "APK size: $bytes / 5,000,000 bytes"
             echo 'over_limit=false' >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Export APK for the local handoff (opt-in)
-        if: >-
-          (github.event_name == 'workflow_dispatch' && inputs.transfer_apk) ||
-          (github.event_name == 'push' && contains(github.event.head_commit.message, '[handoff-apk]'))
-        shell: python
-        run: |
-          import base64
-          import hashlib
-          from pathlib import Path
-
-          apk = Path('android/app/build/outputs/apk/release/app-release-unsigned.apk')
-          data = apk.read_bytes()
-          encoded = base64.b64encode(data).decode('ascii')
-          print(f'::notice title=APK_TRANSFER_META::name={apk.name};bytes={len(data)};sha256={hashlib.sha256(data).hexdigest()}')
-          # GitHub check annotations truncate messages at 4,096 characters.
-          # Keep each encoded payload below that limit to make this reversible.
-          chunk_size = 3000
-          for index, start in enumerate(range(0, len(encoded), chunk_size)):
-              print(f'::notice title=APK_TRANSFER_{index:04d}::{encoded[start:start + chunk_size]}')
 
       - name: Upload minified release build
         uses: actions/upload-artifact@v7
@@ -165,3 +158,48 @@ jobs:
         run: |
           echo 'The minified release APK exceeds the 5 MiB target.' >&2
           exit 1
+
+  export-apk:
+    name: Export APK chunks ${{ matrix.group }}
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.transfer_apk) ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[handoff-apk]'))
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.build.outputs.transfer_groups) }}
+    steps:
+      - name: Download unsigned APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: tsuyu-release-${{ needs.build.outputs.version_name }}-unsigned
+          path: .transfer
+
+      - name: Emit APK transfer annotations
+        shell: python
+        env:
+          TRANSFER_GROUP: ${{ matrix.group }}
+        run: |
+          import base64
+          import hashlib
+          import os
+          from pathlib import Path
+
+          candidates = list(Path('.transfer').rglob('app-release-unsigned.apk'))
+          if len(candidates) != 1:
+              raise SystemExit(f'Expected one APK in downloaded artifact, found {len(candidates)}')
+          apk = candidates[0]
+          data = apk.read_bytes()
+          encoded = base64.b64encode(data).decode('ascii')
+          chunk_size = 4000
+          chunks_per_group = 9
+          group = int(os.environ['TRANSFER_GROUP'])
+          first = group * chunks_per_group
+          selected = list(range(first, min(first + chunks_per_group, (len(encoded) + chunk_size - 1) // chunk_size)))
+          if group == 0:
+              print(f'::notice title=APK_TRANSFER_META::name=app-release-unsigned.apk;bytes={len(data)};sha256={hashlib.sha256(data).hexdigest()}')
+          for index in selected:
+              start = index * chunk_size
+              print(f'::notice title=APK_TRANSFER_{index:04d}::{encoded[start:start + chunk_size]}')
