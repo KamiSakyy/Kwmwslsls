@@ -36,6 +36,8 @@
     <string name="download_permission">Уведомления отключены; загрузка продолжится в приложении.</string>
     <string name="player_voice">Озвучка</string>
     <string name="player_quality">Качество</string>
+    <string name="player_back_web">Веб-плеер</string>
+    <string name="player_reload">Обновить</string>
     <string name="player_back">Назад</string>
     <string name="player_fullscreen">На весь экран</string>
     <string name="player_play">Воспроизвести</string>

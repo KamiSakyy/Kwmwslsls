@@ -80,8 +80,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.5.0
 
-      - name: Test release versioning helper
-        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Test release versioning helper and stream sniffer
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py' -v
+          node scripts/test_stream_sniffer.js
 
       - name: Select install-compatible version
         id: version
@@ -151,7 +153,7 @@ jobs:
           USE_DEBUG_SIGNING: ${{ steps.signing.outputs.use_debug_signing }}
         run: |
           set +e
-          ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease \
+          ./gradlew --no-daemon --stacktrace --console=plain :app:testDebugUnitTest :app:assembleRelease \
             -PappVersionName="$APP_VERSION_NAME" \
             -PappVersionCode="$APP_VERSION_CODE" \
             -PuseDebugSigning="$USE_DEBUG_SIGNING" > ../gradle-build.log 2>&1

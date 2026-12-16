@@ -4,8 +4,10 @@ import android.Manifest;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -16,19 +18,27 @@ import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -59,12 +69,16 @@ import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 public final class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_TITLE = "title_json";
@@ -76,13 +90,15 @@ public final class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_CUT_ID = "cut_id";
     public static final String EXTRA_OFFLINE = "offline";
     public static final String EXTRA_ROOM_CODE = "room_code";
+    public static final String EXTRA_EXPLICIT_SOURCE = "explicit_source";
     private static final int REQUEST_NOTIFICATIONS = 4102;
+    private static final int MAX_AUTO_FALLBACKS = 2;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = Executors.newFixedThreadPool(4);
     private final Runnable historyTick = new Runnable() {
         @Override public void run() {
-            if (player != null && player.isPlaying() && !offlinePlayback) {
+            if (player != null && player.isPlaying() && !offlinePlayback && alive()) {
                 saveRemoteHistory(false);
                 main.postDelayed(this, 30000);
             }
@@ -91,17 +107,20 @@ public final class PlayerActivity extends AppCompatActivity {
     private final Runnable hideControlsTask = this::hideControls;
     private final Runnable roomStateRefresh = new Runnable() {
         @Override public void run() {
-            if (!roomCode.isEmpty() && !isFinishing()) {
+            if (!roomCode.isEmpty() && alive()) {
                 if (roomStream == null || !roomStream.isRunning()) connectRoomSync();
                 main.postDelayed(this, 15000);
             }
         }
     };
+    private Runnable webLoadTimeoutTask;
 
     private Title title;
     private String sourceUrl = "";
     private String sourceName = "Источник";
     private String sourceMime = "";
+    private String lastEmbedUrl = "";
+    private String lastEmbedName = "";
     private String episodeName = "";
     private String roomCode = "";
     private String pendingRoomEpisode = "";
@@ -109,13 +128,17 @@ public final class PlayerActivity extends AppCompatActivity {
     private int episode = 1;
     private int wantedCutId = -1;
     private boolean offlinePlayback;
+    private boolean explicitSource;
     private boolean isDirect;
     private boolean fullscreen;
     private boolean userSeeking;
     private boolean resumePlayback = true;
     private boolean controlsVisible = true;
     private boolean providerPlaying;
+    private int autoFallbackCount;
+    private final Set<String> failedUrls = new HashSet<>();
     private volatile int webGeneration;
+    private volatile String currentWebUrl = "";
     private volatile String probedSegment = "";
     private String snifferScript = "";
     private final StreamSniffer sniffer = new StreamSniffer();
@@ -141,6 +164,10 @@ public final class PlayerActivity extends AppCompatActivity {
     private TextView playPause;
     private PlayerControlView timeline;
     private LinearLayout playerActions;
+    private HorizontalScrollView sourcesScroll;
+    private LinearLayout sourceChips;
+    private HorizontalScrollView seasonsScroll;
+    private LinearLayout seasonChips;
     private LinearLayout episodeChips;
     private ExoPlayer player;
     private DefaultTrackSelector trackSelector;
@@ -152,14 +179,12 @@ public final class PlayerActivity extends AppCompatActivity {
     private SiteApiClient.RoomStream roomStream;
     private ScaleGestureDetector scaleGestureDetector;
     private boolean scaleTouchActive;
+    private Bitmap blankVideoPoster;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        try {
-            title = Title.fromJson(new JSONObject(getIntent().getStringExtra(EXTRA_TITLE) == null
-                    ? "{}" : getIntent().getStringExtra(EXTRA_TITLE)));
-        } catch (Exception ignored) { title = new Title(); }
+        title = Title.fromIntent(getIntent(), EXTRA_TITLE);
         sourceUrl = getIntent().getStringExtra(EXTRA_URL);
         if (sourceUrl == null || sourceUrl.trim().isEmpty()) sourceUrl = title.iframeUrl;
         sourceUrl = StreamUrl.normalize(sourceUrl);
@@ -173,8 +198,24 @@ public final class PlayerActivity extends AppCompatActivity {
         roomCode = getIntent().getStringExtra(EXTRA_ROOM_CODE);
         if (roomCode == null) roomCode = "";
         offlinePlayback = getIntent().getBooleanExtra(EXTRA_OFFLINE, false);
+        explicitSource = getIntent().getBooleanExtra(EXTRA_EXPLICIT_SOURCE, false);
+        if (!sourceUrl.isEmpty()) {
+            sourceName = DirectApis.balancerLabel(DirectApis.sourceIdFromUrl(sourceUrl, "Источник"));
+        }
         setContentView(R.layout.activity_player);
         Ui.edgeToEdge(this, findViewById(R.id.player_root));
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (providerFullscreenView != null) {
+                    hideProviderFullscreen();
+                } else if (fullscreen) {
+                    exitFullscreen();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
         bindViews();
         applyPlayerLayout();
         scaleGestureDetector = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -186,7 +227,15 @@ public final class PlayerActivity extends AppCompatActivity {
                 return true;
             }
         });
-        loadSource(sourceUrl, sourceName, false, sourceMime);
+        if (!sourceUrl.isEmpty()) {
+            loadSource(sourceUrl, sourceName, false, sourceMime);
+        } else if (!offlinePlayback) {
+            loading.setVisibility(View.VISIBLE);
+            sourceHint.setText("Подбираем лучший источник (Collaps · Veoveo · Kodik · Alloha)…");
+        } else {
+            loadSource("", sourceName, false, sourceMime);
+        }
+        showSourceChips();
         showEpisodeChoices();
         loadSourceOptions();
         UserStore.saveProgress(this, title, season, episode, sourceUrl);
@@ -215,7 +264,9 @@ public final class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) webView.onResume();
+        if (webView != null) {
+            try { webView.onResume(); } catch (Throwable ignored) { }
+        }
         if (player != null && resumePlayback) player.play();
         if (player != null && player.isPlaying()) { main.removeCallbacks(historyTick); main.postDelayed(historyTick, 30000); }
         connectRoomSync();
@@ -226,37 +277,43 @@ public final class PlayerActivity extends AppCompatActivity {
         main.removeCallbacks(historyTick);
         main.removeCallbacks(hideControlsTask);
         main.removeCallbacks(roomStateRefresh);
+        cancelWebTimeout();
         if (roomStream != null) { roomStream.close(); roomStream = null; }
         saveRemoteHistory(false);
         syncRoomState(false);
         if (player != null) { resumePlayback = player.isPlaying(); player.pause(); }
-        if (webView != null) webView.onPause();
+        if (webView != null) {
+            try { webView.onPause(); } catch (Throwable ignored) { }
+        }
         setKeepScreenOn(false);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        cancelWebTimeout();
         main.removeCallbacksAndMessages(null);
         if (roomStream != null) { roomStream.close(); roomStream = null; }
         stopWebView();
         releasePlayer();
+        if (blankVideoPoster != null) { blankVideoPoster.recycle(); blankVideoPoster = null; }
         io.shutdownNow();
         setKeepScreenOn(false);
         super.onDestroy();
     }
 
-    @Override
-    public void onBackPressed() {
-        if (providerFullscreenView != null) {
-            hideProviderFullscreen();
-            return;
+    private boolean alive() { return !isFinishing() && !isDestroyed(); }
+
+    private void runIo(Runnable task) {
+        if (io.isShutdown() || isDestroyed()) return;
+        try { io.execute(task); } catch (RejectedExecutionException ignored) { }
+    }
+
+    private void cancelWebTimeout() {
+        if (webLoadTimeoutTask != null) {
+            main.removeCallbacks(webLoadTimeoutTask);
+            webLoadTimeoutTask = null;
         }
-        if (fullscreen) {
-            exitFullscreen();
-            return;
-        }
-        super.onBackPressed();
     }
 
     @Override
@@ -282,6 +339,10 @@ public final class PlayerActivity extends AppCompatActivity {
         playPause = findViewById(R.id.play_pause);
         timeline = findViewById(R.id.player_timeline);
         playerActions = findViewById(R.id.player_actions);
+        sourcesScroll = findViewById(R.id.player_sources_scroll);
+        sourceChips = findViewById(R.id.player_source_chips);
+        seasonsScroll = findViewById(R.id.player_seasons_scroll);
+        seasonChips = findViewById(R.id.player_season_chips);
         episodeChips = findViewById(R.id.player_episode_chips);
         timeline.setShowTimeoutMs(0);
         timeline.setOnTouchListener((v, event) -> {
@@ -298,7 +359,14 @@ public final class PlayerActivity extends AppCompatActivity {
         voiceButton.setOnClickListener(v -> { Ui.tap(v); showAudioOptions(); });
         qualityButton.setOnClickListener(v -> { Ui.tap(v); showQualityOptions(); });
         downloadButton.setOnClickListener(v -> { Ui.tap(v); requestDownload(); });
-        nativeButton.setOnClickListener(v -> { Ui.tap(v); openNative(); });
+        nativeButton.setOnClickListener(v -> {
+            Ui.tap(v);
+            if (isDirect && !lastEmbedUrl.isEmpty()) {
+                loadSource(lastEmbedUrl, lastEmbedName.isEmpty() ? sourceName : lastEmbedName);
+            } else {
+                openNative();
+            }
+        });
         findViewById(R.id.seek_back).setOnClickListener(v -> seekBy(-10_000));
         findViewById(R.id.seek_forward).setOnClickListener(v -> seekBy(10_000));
         playPause.setOnClickListener(v -> togglePlayback());
@@ -355,6 +423,10 @@ public final class PlayerActivity extends AppCompatActivity {
             qualityButton.setText("HD   Качество");
         } else {
             releasePlayer();
+            if (!preserveSniff) {
+                lastEmbedUrl = url;
+                lastEmbedName = sourceName;
+            }
             directControls.setVisibility(View.GONE);
             playerView.setVisibility(View.GONE);
             startWebView(url);
@@ -362,6 +434,7 @@ public final class PlayerActivity extends AppCompatActivity {
             qualityButton.setText("▣   Источник");
         }
         setDownloadState();
+        showSourceChips();
         applyPlayerLayout();
     }
 
@@ -406,20 +479,33 @@ public final class PlayerActivity extends AppCompatActivity {
                     }
                 }
                 @Override public void onPlayerError(androidx.media3.common.PlaybackException error) {
+                    if (!alive()) return;
                     loading.setVisibility(View.GONE);
                     setKeepScreenOn(false);
-                    Ui.toast(PlayerActivity.this, "Не удалось воспроизвести поток");
+                    if (!offlinePlayback && !lastEmbedUrl.isEmpty()) {
+                        Ui.toast(PlayerActivity.this, "Прямой поток не открылся — возвращаем веб-плеер");
+                        loadSource(lastEmbedUrl, lastEmbedName.isEmpty() ? sourceName : lastEmbedName);
+                    } else {
+                        sourceHint.setText("Не удалось воспроизвести поток. Попробуйте другой источник.");
+                        Ui.toast(PlayerActivity.this, "Не удалось воспроизвести поток");
+                    }
                 }
             });
             MediaItem.Builder media = new MediaItem.Builder().setUri(Uri.parse(url));
             if (!sourceMime.isEmpty()) media.setMimeType(sourceMime);
-            int resume = UserStore.progressSeconds(this, title, season, episode);
+            int resume = Math.max(0, UserStore.progressSeconds(this, title, season, episode));
             player.setMediaItem(media.build(), resume * 1000L);
             player.prepare();
             player.play();
-        } catch (Exception error) {
+        } catch (Throwable error) {
             loading.setVisibility(View.GONE);
-            Ui.toast(this, "Ошибка запуска видеоплеера");
+            if (!offlinePlayback && !lastEmbedUrl.isEmpty()) {
+                Ui.toast(this, "Ошибка нативного плеера — возвращаем веб-плеер");
+                loadSource(lastEmbedUrl, lastEmbedName.isEmpty() ? sourceName : lastEmbedName);
+            } else {
+                sourceHint.setText("Ошибка запуска видеоплеера.");
+                Ui.toast(this, "Ошибка запуска видеоплеера");
+            }
         }
     }
 
@@ -433,72 +519,204 @@ public final class PlayerActivity extends AppCompatActivity {
         setKeepScreenOn(false);
     }
 
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private void startWebView(String url) {
         stopWebView();
         final int generation = ++webGeneration;
-        webView = new WebView(this);
+        currentWebUrl = url;
+        try {
+            webView = new WebView(this);
+        } catch (Throwable error) {
+            loading.setVisibility(View.GONE);
+            sourceHint.setText("Android System WebView недоступен или обновляется. Попробуйте перезапустить приложение.");
+            return;
+        }
         webView.setBackgroundColor(Color.BLACK);
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setSupportZoom(true);
+        settings.setUserAgentString(buildCleanChromeUa(settings.getUserAgentString()));
+        settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-        settings.setAllowFileAccessFromFileURLs(false);
-        settings.setAllowUniversalAccessFromFileURLs(false);
         settings.setGeolocationEnabled(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
+        try {
+            CookieManager cookies = CookieManager.getInstance();
+            cookies.setAcceptCookie(true);
+            cookies.setAcceptThirdPartyCookies(webView, true);
+        } catch (Throwable ignored) { }
+
         webView.addJavascriptInterface(new StreamBridge(this, generation), "TsuyuBridge");
-        snifferScript = readSnifferScript();
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if (snifferScript.isEmpty()) snifferScript = readSnifferScript();
+        if (!snifferScript.isEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try { WebViewCompat.addDocumentStartJavaScript(webView, snifferScript, Collections.singleton("*")); }
-            catch (Exception ignored) { }
+            catch (Throwable ignored) { }
         }
         webView.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                if (request != null && request.getUrl() != null) observeStream(request.getUrl().toString(),
-                        StreamSniffer.header(request.getRequestHeaders(), "Accept"), request.getRequestHeaders(), view.getUrl(), generation);
-                return null;
-            }
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view, String requestUrl) {
-                observeStream(requestUrl, "", null, view.getUrl(), generation);
+                // Runs on WebView's IO thread: NEVER call view.getUrl() or any WebView method here!
+                if (request != null && request.getUrl() != null) {
+                    Map<String, String> headers = request.getRequestHeaders();
+                    observeStream(request.getUrl().toString(),
+                            StreamSniffer.header(headers, "Accept"),
+                            headers, currentWebUrl, generation);
+                }
                 return null;
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return request == null || request.getUrl() == null || !isSafeHttpUrl(request.getUrl().toString());
+                if (request == null || request.getUrl() == null) return true;
+                String next = request.getUrl().toString();
+                if (!isSafeHttpUrl(next)) return true;
+                if (!request.isForMainFrame()) return false;
+                boolean redirect = Build.VERSION.SDK_INT >= 24 && request.isRedirect();
+                if (request.hasGesture() && !redirect) {
+                    String curRoot = DirectApis.rootDomain(currentWebUrl);
+                    String nextRoot = DirectApis.rootDomain(next);
+                    boolean sameRoot = !curRoot.isEmpty() && curRoot.equals(nextRoot);
+                    if (!sameRoot && !DirectApis.isAllowedIframeUrl(next) && !isKnownVariantHost(next)) {
+                        return true;
+                    }
+                }
+                currentWebUrl = next;
+                return false;
             }
-            @Override public void onPageStarted(WebView view, String pageUrl, android.graphics.Bitmap favicon) {
-                if (webView == view && generation == webGeneration) loading.setVisibility(View.VISIBLE);
+            @Override public void onPageStarted(WebView view, String pageUrl, Bitmap favicon) {
+                if (webView == view && generation == webGeneration && alive()) {
+                    if (pageUrl != null && !pageUrl.isEmpty()) currentWebUrl = pageUrl;
+                    loading.setVisibility(View.VISIBLE);
+                    cancelWebTimeout();
+                    webLoadTimeoutTask = () -> {
+                        if (webView == view && generation == webGeneration && alive()) {
+                            loading.setVisibility(View.GONE);
+                            if (!providerPlaying && sniffer.best() == null) {
+                                sourceHint.setText("Источник долго отвечает. Нажмите другой балансер ниже или «Обновить».");
+                            }
+                        }
+                    };
+                    main.postDelayed(webLoadTimeoutTask, 15000);
+                }
             }
             @Override public void onPageFinished(WebView view, String pageUrl) {
-                if (webView != view || generation != webGeneration) return;
+                if (webView != view || generation != webGeneration || !alive()) return;
+                cancelWebTimeout();
+                if (pageUrl != null && !pageUrl.isEmpty()) currentWebUrl = pageUrl;
                 loading.setVisibility(View.GONE);
                 injectSniffer(view);
             }
-            @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
-                if (webView == view && generation == webGeneration && request.isForMainFrame()) {
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (webView == view && generation == webGeneration && request != null && request.isForMainFrame() && alive()) {
+                    cancelWebTimeout();
                     loading.setVisibility(View.GONE);
-                    sourceHint.setText("Источник не загрузился. Попробуйте сменить озвучку или провайдера.");
+                    handleSourceFailure(url, "Источник не загрузился.");
                 }
+            }
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+                if (webView == view && generation == webGeneration && request != null && request.isForMainFrame()
+                        && errorResponse != null && alive()) {
+                    int code = errorResponse.getStatusCode();
+                    if (code == 403 || code == 404 || code == 410 || code == 451 || code >= 500) {
+                        cancelWebTimeout();
+                        loading.setVisibility(View.GONE);
+                        String reason = (code == 410 || code == 451 || code == 403)
+                                ? "Источник ограничен по региону (HTTP " + code + ")."
+                                : "Источник временно недоступен (HTTP " + code + ").";
+                        handleSourceFailure(url, reason);
+                    }
+                }
+            }
+            @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                handler.cancel();
+                if (webView == view && generation == webGeneration && alive()) {
+                    cancelWebTimeout();
+                    loading.setVisibility(View.GONE);
+                    handleSourceFailure(url, "Ошибка SSL-сертификата у источника.");
+                }
+            }
+            @Override @RequiresApi(Build.VERSION_CODES.O)
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (!alive()) return true;
+                stopWebView();
+                loading.setVisibility(View.GONE);
+                sourceHint.setText("Процесс веб-плеера перезапустился. Выберите источник ниже или нажмите «Обновить».");
+                return true;
             }
         });
         webView.setDownloadListener((downloadUrl, userAgent, contentDisposition, mime, length) -> {
             Map<String, String> headers = new LinkedHashMap<>();
-            headers.put("User-Agent", userAgent);
-            observeStream(downloadUrl, mime, headers, sourceUrl, generation);
+            if (userAgent != null) headers.put("User-Agent", userAgent);
+            observeStream(downloadUrl, mime, headers, currentWebUrl, generation);
         });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public void onShowCustomView(View view, CustomViewCallback callback) { showProviderFullscreen(view, callback); }
             @Override public void onHideCustomView() { hideProviderFullscreen(); }
             @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, android.os.Message resultMsg) { return false; }
+            @Override public Bitmap getDefaultVideoPoster() {
+                if (blankVideoPoster == null || blankVideoPoster.isRecycled()) {
+                    blankVideoPoster = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+                    blankVideoPoster.eraseColor(Color.BLACK);
+                }
+                return blankVideoPoster;
+            }
+            @Override public void onPermissionRequest(PermissionRequest request) {
+                try { if (request != null) request.deny(); } catch (Throwable ignored) { }
+            }
         });
         playerSurface.addView(webView, 0, new FrameLayout.LayoutParams(-1, -1));
-        webView.loadUrl(url);
+        Map<String, String> navHeaders = new LinkedHashMap<>();
+        navHeaders.put("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7");
+        webView.loadUrl(url, navHeaders);
+    }
+
+    private String buildCleanChromeUa(String current) {
+        if (current == null || current.trim().isEmpty()) return DirectApis.MOBILE_CHROME_UA;
+        String cleaned = current.replace("; wv)", ")").replace("Version/4.0 ", "");
+        return cleaned.contains("Chrome/") ? cleaned : DirectApis.MOBILE_CHROME_UA;
+    }
+
+    private boolean isKnownVariantHost(String rawUrl) {
+        String root = DirectApis.rootDomain(rawUrl);
+        if (root.isEmpty()) return false;
+        for (Title.Variant v : siteVariants) {
+            if (root.equals(DirectApis.rootDomain(v.url))) return true;
+        }
+        for (KodikApi.Cut c : cuts) {
+            if (root.equals(DirectApis.rootDomain(c.url))) return true;
+        }
+        return false;
+    }
+
+    private void handleSourceFailure(String failedUrl, String reason) {
+        if (failedUrl != null && !failedUrl.isEmpty()) failedUrls.add(failedUrl);
+        if (autoFallbackCount < MAX_AUTO_FALLBACKS && !siteVariants.isEmpty()) {
+            String failedSource = DirectApis.sourceIdFromUrl(failedUrl, "");
+            for (Title.Variant candidate : siteVariants) {
+                if (candidate.url.isEmpty() || failedUrls.contains(candidate.url)) continue;
+                String candSource = DirectApis.sourceIdFromUrl(candidate.url, candidate.source);
+                if (candSource.equals(failedSource)) continue;
+                autoFallbackCount++;
+                sourceHint.setText(reason + " Переключаемся на " + candidate.title + "…");
+                final int gen = webGeneration;
+                main.postDelayed(() -> {
+                    if (alive() && !providerPlaying && gen == webGeneration) {
+                        loadSource(candidate.url, candidate.title);
+                    }
+                }, 400);
+                return;
+            }
+        }
+        sourceHint.setText(reason + " Выберите другой балансер ниже (Veoveo, Kodik, Collaps #2, Alloha).");
     }
 
     private String readSnifferScript() {
@@ -624,14 +842,23 @@ public final class PlayerActivity extends AppCompatActivity {
 
     private void stopWebView() {
         webGeneration++;
+        cancelWebTimeout();
+        currentWebUrl = "";
         if (providerFullscreenView != null) hideProviderFullscreen();
         if (webView != null) {
             WebView view = webView;
             webView = null;
-            if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
-            view.removeJavascriptInterface("TsuyuBridge");
-            view.stopLoading();
-            view.destroy();
+            try {
+                if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+                view.setWebViewClient(new WebViewClient());
+                view.setWebChromeClient(null);
+                view.removeJavascriptInterface("TsuyuBridge");
+                view.stopLoading();
+                view.loadUrl("about:blank");
+                view.onPause();
+                view.removeAllViews();
+                view.destroy();
+            } catch (Throwable ignored) { }
         }
     }
 
@@ -657,39 +884,141 @@ public final class PlayerActivity extends AppCompatActivity {
 
     private void loadSourceOptions() {
         final int generation = ++optionsGeneration;
-        if (offlinePlayback) return;
-        if ("kodik".equals(title.backend)) {
-            io.execute(() -> {
-                List<KodikApi.Cut> found = new ArrayList<>();
-                try { found = KodikApi.fetchCuts(title); } catch (Exception ignored) { }
-                List<KodikApi.Cut> result = found;
-                main.post(() -> {
-                    if (isFinishing() || generation != optionsGeneration) return;
-                    cuts = result;
-                    if (!cuts.isEmpty() && ("Источник".equals(sourceName) || sourceName.trim().isEmpty())) {
-                        for (KodikApi.Cut cut : cuts) if (cut.id == wantedCutId) { sourceName = cut.title; break; }
+        if (offlinePlayback || title == null) return;
+        final int curSeason = season;
+        final int curEpisode = episode;
+        final String pref = UserStore.preferredBalancer(this);
+        final Title snapshot = title;
+        runIo(() -> {
+            DirectApis.PlayerBundle direct = DirectApis.resolveAllPlayers(snapshot, curSeason, curEpisode, pref);
+            List<KodikApi.Cut> foundCuts = new ArrayList<>(direct.kodikCuts);
+            List<Title.Variant> foundVariants = new ArrayList<>(direct.variants);
+            if (!UserStore.apiBase(this).trim().isEmpty()) {
+                try {
+                    for (Title.Variant v : SiteApiClient.playerVariants(this, snapshot, curSeason, curEpisode)) {
+                        boolean exists = false;
+                        for (Title.Variant existing : foundVariants) {
+                            if (existing.url.equals(v.url)) { exists = true; break; }
+                        }
+                        if (!exists) foundVariants.add(v);
                     }
-                    showEpisodeChoices();
-                    setDownloadState();
-                });
+                } catch (Exception ignored) { }
+            }
+            Title enrichedTitle = null;
+            if (snapshot.isSeries() && snapshot.seasons.isEmpty() && foundCuts.isEmpty()) {
+                try {
+                    int cid = snapshot.collapsId > 0 ? snapshot.collapsId
+                            : Title.inferCollapsId(snapshot.iframeUrl, snapshot.id, snapshot.backend);
+                    enrichedTitle = DirectApis.fetchCollapsDetails(cid, snapshot.kpId);
+                    if (enrichedTitle == null || enrichedTitle.seasons.isEmpty()) {
+                        List<Title.Season> tv = DirectApis.fetchTvMazeEpisodes(
+                                snapshot.originalTitle, snapshot.title, snapshot.year, snapshot.imdbId);
+                        if (!tv.isEmpty()) {
+                            Title copy = Title.fromJson(snapshot.toJson());
+                            copy.seasons.addAll(tv);
+                            copy.seasonsCount = tv.size();
+                            enrichedTitle = copy;
+                        }
+                    }
+                } catch (Exception ignored) { }
+            }
+            final List<KodikApi.Cut> finalCuts = foundCuts;
+            final List<Title.Variant> finalVariants = foundVariants;
+            final Title finalEnriched = enrichedTitle;
+            main.post(() -> {
+                if (!alive() || generation != optionsGeneration) return;
+                cuts = finalCuts;
+                siteVariants = finalVariants;
+                if (finalEnriched != null && !finalEnriched.seasons.isEmpty() && title.seasons.isEmpty()) {
+                    title.seasons.addAll(finalEnriched.seasons);
+                    title.seasonsCount = finalEnriched.seasons.size();
+                }
+                if (!cuts.isEmpty() && ("Источник".equals(sourceName) || sourceName.trim().isEmpty())) {
+                    for (KodikApi.Cut cut : cuts) if (cut.id == wantedCutId) { sourceName = "Kodik · " + cut.title; break; }
+                }
+                // Auto-start if player opened without an initial URL, or if current URL already failed,
+                // or if non-explicit Collaps primary is loaded outside CIS / against user's chosen balancer.
+                if (!isDirect && !providerPlaying && !siteVariants.isEmpty()) {
+                    Title.Variant best = siteVariants.get(0);
+                    String curSrc = DirectApis.sourceIdFromUrl(sourceUrl, "");
+                    String bestSrc = DirectApis.sourceIdFromUrl(best.url, best.source);
+                    boolean needsInitial = sourceUrl.isEmpty();
+                    boolean failedCurrent = !sourceUrl.isEmpty() && failedUrls.contains(sourceUrl);
+                    boolean wrongRegionOrPref = !explicitSource && !curSrc.equals(bestSrc)
+                            && ((!"auto".equals(pref) && bestSrc.equals(pref))
+                            || ("collaps".equals(curSrc) && !DirectApis.isLikelyCisDevice()
+                            && ("veoveo".equals(bestSrc) || "kodik".equals(bestSrc))));
+                    if (needsInitial || failedCurrent || wrongRegionOrPref) {
+                        explicitSource = true;
+                        loadSource(best.url, best.title);
+                    }
+                } else if (sourceUrl.isEmpty() && !cuts.isEmpty()) {
+                    KodikApi.Cut firstCut = cuts.get(0);
+                    wantedCutId = firstCut.id;
+                    loadSource(DirectApis.kodikEpisodeUrl(firstCut, title.isSeries(), season, episode), "Kodik · " + firstCut.title);
+                } else if (sourceUrl.isEmpty()) {
+                    loading.setVisibility(View.GONE);
+                    sourceHint.setText("Ни один из балансеров (Collaps, Veoveo, Kodik, Alloha) не вернул ссылку.");
+                }
+                showSourceChips();
+                showEpisodeChoices();
+                setDownloadState();
             });
-        } else if (!UserStore.apiBase(this).trim().isEmpty()) {
-            io.execute(() -> {
-                List<Title.Variant> found = new ArrayList<>();
-                try { found = SiteApiClient.playerVariants(this, title, season, episode); } catch (Exception ignored) { }
-                List<Title.Variant> result = found;
-                main.post(() -> {
-                    if (isFinishing() || generation != optionsGeneration) return;
-                    siteVariants = result;
-                    setDownloadState();
-                });
+        });
+    }
+
+    private void showSourceChips() {
+        if (sourceChips == null || sourcesScroll == null || offlinePlayback) return;
+        sourceChips.removeAllViews();
+        String activeRef = isDirect && !lastEmbedUrl.isEmpty() ? lastEmbedUrl : sourceUrl;
+        String activeSource = DirectApis.sourceIdFromUrl(activeRef, "");
+        Set<String> seen = new LinkedHashSet<>();
+        int count = 0;
+        for (Title.Variant variant : siteVariants) {
+            if (variant.url == null || variant.url.isEmpty()) continue;
+            String src = DirectApis.sourceIdFromUrl(variant.url, variant.source);
+            if (!seen.add(src)) continue;
+            String label = DirectApis.balancerLabel(src);
+            if (failedUrls.contains(variant.url)) label += " ✕";
+            boolean active = !activeSource.isEmpty() && src.equals(activeSource) && !isDirect;
+            TextView chip = Ui.chip(this, label, active);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = Ui.dp(this, 8);
+            chip.setOnClickListener(v -> {
+                Ui.tap(v);
+                explicitSource = true;
+                autoFallbackCount = 0;
+                String targetUrl = DirectApis.buildEmbedUrl(variant.url, src, title.isSeries(), season, episode);
+                wantedCutId = "kodik".equals(src) ? variant.id : -1;
+                sourceName = variant.title;
+                UserStore.saveProgress(this, title, season, episode, targetUrl);
+                loadSource(targetUrl, variant.title);
+                showEpisodeChoices();
             });
+            sourceChips.addView(chip, lp);
+            count++;
         }
+        // Always include a quick reload chip when a web or direct source exists
+        if (!sourceUrl.isEmpty() || !lastEmbedUrl.isEmpty()) {
+            TextView reload = Ui.chip(this, "↻ " + getString(R.string.player_reload), false);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            reload.setOnClickListener(v -> {
+                Ui.tap(v);
+                String target = !sourceUrl.isEmpty() ? sourceUrl : lastEmbedUrl;
+                failedUrls.remove(target);
+                autoFallbackCount = 0;
+                loadSource(target, sourceName, false, sourceMime);
+            });
+            sourceChips.addView(reload, lp);
+            count++;
+        }
+        sourcesScroll.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
     }
 
     private void showEpisodeChoices() {
         Ui.change(episodeChips);
         episodeChips.removeAllViews();
+        if (seasonChips != null) seasonChips.removeAllViews();
         List<Title.Season> seasons = currentSeasons();
         Title.Season selected = null;
         for (Title.Season s : seasons) if (s.number == season) selected = s;
@@ -698,8 +1027,32 @@ public final class PlayerActivity extends AppCompatActivity {
         final Title.Season chosenSeason = selected;
         findViewById(R.id.player_episodes_heading).setVisibility(
                 chosenSeason == null ? View.GONE : View.VISIBLE);
+        if (seasonChips != null && seasonsScroll != null) {
+            if (seasons.size() > 1) {
+                seasonsScroll.setVisibility(View.VISIBLE);
+                for (Title.Season s : seasons) {
+                    TextView sChip = Ui.chip(this, "Сезон " + s.number, s.number == season);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                    lp.rightMargin = Ui.dp(this, 8);
+                    sChip.setOnClickListener(v -> {
+                        Ui.tap(v);
+                        if (season == s.number) return;
+                        season = s.number;
+                        episode = s.episodes.isEmpty() ? 1 : s.episodes.get(0).number;
+                        episodeName = s.episodes.isEmpty() || s.episodes.get(0).title.trim().isEmpty()
+                                ? "Серия " + episode : s.episodes.get(0).title;
+                        switchToEpisode(s.episodes.isEmpty() ? null : s.episodes.get(0));
+                    });
+                    seasonChips.addView(sChip, lp);
+                }
+            } else {
+                seasonsScroll.setVisibility(View.GONE);
+            }
+        }
         if (chosenSeason != null) {
-            for (Title.Episode item : chosenSeason.episodes) {
+            int max = Math.min(chosenSeason.episodes.size(), 250);
+            for (int i = 0; i < max; i++) {
+                Title.Episode item = chosenSeason.episodes.get(i);
                 TextView chip = Ui.chip(this, "Серия " + item.number,
                         item.number == episode && chosenSeason.number == season);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -709,25 +1062,51 @@ public final class PlayerActivity extends AppCompatActivity {
                     season = chosenSeason.number;
                     episode = item.number;
                     episodeName = item.title == null || item.title.trim().isEmpty() ? "Серия " + episode : item.title;
-                    String nextUrl = item.url;
-                    if (selectedCut() != null) {
-                        nextUrl = episodeUrl(selectedCut().url, season, episode);
-                        for (Title.Episode candidate : chosenSeason.episodes) if (candidate.number == episode && !candidate.url.trim().isEmpty()) nextUrl = candidate.url;
-                    }
-                    loadSource(nextUrl, sourceName);
-                    showEpisodeChoices();
-                    UserStore.saveProgress(this, title, season, episode, nextUrl);
-                    saveRemoteHistory(false);
-                    syncRoomState(true);
+                    switchToEpisode(item);
                 });
                 episodeChips.addView(chip, lp);
             }
-        } else {
-            findViewById(R.id.player_episodes_heading).setVisibility(View.GONE);
+        }
+    }
+
+    private void switchToEpisode(Title.Episode item) {
+        String currentBase = isDirect && !lastEmbedUrl.isEmpty() ? lastEmbedUrl : sourceUrl;
+        String activeSource = DirectApis.sourceIdFromUrl(currentBase, "");
+        String nextUrl = "";
+        if ("kodik".equals(activeSource) && selectedCut() != null) {
+            nextUrl = DirectApis.kodikEpisodeUrl(selectedCut(), true, season, episode);
+        } else if (!currentBase.isEmpty() && !activeSource.isEmpty() && !"other".equals(activeSource)) {
+            nextUrl = DirectApis.buildEmbedUrl(currentBase, activeSource, true, season, episode);
+        }
+        if (nextUrl.isEmpty() && item != null && Title.hasValue(item.url)) {
+            nextUrl = DirectApis.buildEmbedUrl(item.url, DirectApis.sourceIdFromUrl(item.url, "collaps"), true, season, episode);
+        }
+        if (nextUrl.isEmpty() && !siteVariants.isEmpty()) {
+            Title.Variant first = siteVariants.get(0);
+            nextUrl = DirectApis.buildEmbedUrl(first.url, first.source, true, season, episode);
+        }
+        if (nextUrl.isEmpty() && Title.hasValue(title.iframeUrl)) {
+            nextUrl = DirectApis.buildEmbedUrl(title.iframeUrl, DirectApis.sourceIdFromUrl(title.iframeUrl, "collaps"), true, season, episode);
+        }
+        autoFallbackCount = 0;
+        explicitSource = true;
+        loadSource(nextUrl, sourceName);
+        showEpisodeChoices();
+        UserStore.saveProgress(this, title, season, episode, nextUrl);
+        saveRemoteHistory(false);
+        syncRoomState(true);
+        if ("alloha".equals(activeSource) || siteVariants.isEmpty()) {
+            loadSourceOptions();
         }
     }
 
     private List<Title.Season> currentSeasons() {
+        String activeRef = isDirect && !lastEmbedUrl.isEmpty() ? lastEmbedUrl : sourceUrl;
+        if ("kodik".equals(DirectApis.sourceIdFromUrl(activeRef, ""))) {
+            KodikApi.Cut cut = selectedCut();
+            if (cut != null && !cut.seasons.isEmpty()) return cut.seasons;
+        }
+        if (!title.seasons.isEmpty()) return title.seasons;
         KodikApi.Cut cut = selectedCut();
         if (cut != null && !cut.seasons.isEmpty()) return cut.seasons;
         return title.seasons;
@@ -736,11 +1115,6 @@ public final class PlayerActivity extends AppCompatActivity {
     private KodikApi.Cut selectedCut() {
         for (KodikApi.Cut cut : cuts) if (cut.id == wantedCutId) return cut;
         return cuts.isEmpty() ? null : cuts.get(0);
-    }
-
-    private String episodeUrl(String base, int seasonNumber, int episodeNumber) {
-        if (base == null || base.trim().isEmpty()) return "";
-        return base + (base.contains("?") ? "&" : "?") + "season=" + seasonNumber + "&episode=" + episodeNumber;
     }
 
     private void showAudioOptions() {
@@ -760,7 +1134,7 @@ public final class PlayerActivity extends AppCompatActivity {
     }
 
     private void showTrackDialog(String title, int trackType) {
-        if (player == null) return;
+        if (player == null || !alive()) return;
         try {
             new TrackSelectionDialogBuilder(this, title, player, trackType)
                     .setAllowAdaptiveSelections(trackType == C.TRACK_TYPE_VIDEO)
@@ -772,46 +1146,69 @@ public final class PlayerActivity extends AppCompatActivity {
     }
 
     private void showSourceOptions(String titleText) {
+        if (!alive()) return;
         List<String> labels = new ArrayList<>();
         List<String> urls = new ArrayList<>();
-        for (KodikApi.Cut cut : cuts) {
-            String label = cut.title;
-            if (!cut.quality.trim().isEmpty()) label += " · " + cut.quality;
-            labels.add(label);
-            urls.add(cut.url);
-        }
+        List<Integer> cutIds = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         for (Title.Variant v : siteVariants) {
-            labels.add(v.title + (v.quality.trim().isEmpty() ? "" : " · " + v.quality));
-            urls.add(v.url);
+            if (v.url == null || v.url.trim().isEmpty()) continue;
+            String built = DirectApis.buildEmbedUrl(v.url, v.source, title.isSeries(), season, episode);
+            if (built.isEmpty() || !seen.add(built)) continue;
+            String label = v.title + (v.quality.trim().isEmpty() ? "" : " · " + v.quality);
+            if (built.equals(sourceUrl) || built.equals(lastEmbedUrl)) label = "✓  " + label;
+            labels.add(label);
+            urls.add(built);
+            cutIds.add("kodik".equals(v.source) ? v.id : -1);
+        }
+        for (KodikApi.Cut cut : cuts) {
+            String built = DirectApis.kodikEpisodeUrl(cut, title.isSeries(), season, episode);
+            if (built.isEmpty() || !seen.add(built)) continue;
+            String label = "Kodik · " + cut.title;
+            if (!cut.quality.trim().isEmpty()) label += " · " + cut.quality;
+            if (built.equals(sourceUrl) || built.equals(lastEmbedUrl)) label = "✓  " + label;
+            labels.add(label);
+            urls.add(built);
+            cutIds.add(cut.id);
         }
         for (Title.Variant v : title.variants) {
             if (v.url == null || v.url.trim().isEmpty()) continue;
-            if (!urls.contains(v.url)) {
-                labels.add(v.title + (v.quality.trim().isEmpty() ? "" : " · " + v.quality));
-                urls.add(v.url);
-            }
+            String built = DirectApis.buildEmbedUrl(v.url, v.source, title.isSeries(), season, episode);
+            if (built.isEmpty() || !seen.add(built)) continue;
+            labels.add(v.title + (v.quality.trim().isEmpty() ? "" : " · " + v.quality));
+            urls.add(built);
+            cutIds.add("kodik".equals(v.source) ? v.id : -1);
         }
         if (labels.isEmpty()) {
             String hint = title.voices.isEmpty()
-                    ? "У этого источника нет отдельных дорожек в API. Если плеер предоставляет собственное меню, выберите озвучку или качество внутри видео."
+                    ? "Идёт загрузка балансеров или источник содержит все озвучки внутри собственного меню плеера."
                     : "Встроенный источник поддерживает озвучки: " + android.text.TextUtils.join(", ", title.voices)
                     + ". Переключение дорожки выполняется в меню провайдера.";
-            new MaterialAlertDialogBuilder(this).setTitle(titleText).setMessage(hint).setPositiveButton("Понятно", null).show();
+            new MaterialAlertDialogBuilder(this).setTitle(titleText).setMessage(hint)
+                    .setNeutralButton("Обновить список", (d, w) -> loadSourceOptions())
+                    .setPositiveButton("Понятно", null).show();
             return;
         }
         String[] options = labels.toArray(new String[0]);
         new MaterialAlertDialogBuilder(this).setTitle(titleText).setItems(options, (dialog, which) -> {
             String url = urls.get(which);
-            if (url.equals(sourceUrl)) return;
-            sourceName = labels.get(which);
-            wantedCutId = cuts.size() > which ? cuts.get(which).id : -1;
+            if (url.equals(sourceUrl) && !isDirect) return;
+            sourceName = labels.get(which).replaceFirst("^✓\\s+", "");
+            wantedCutId = cutIds.get(which);
+            explicitSource = true;
+            autoFallbackCount = 0;
             episodeName = title.isSeries() ? "Серия " + episode : title.title;
             UserStore.saveProgress(this, title, season, episode, url);
             loadSource(url, sourceName);
             saveRemoteHistory(false);
             syncRoomState(true);
             showEpisodeChoices();
-            loadSourceOptions();
+        }).setNeutralButton("↻ Перезагрузить", (d, w) -> {
+            String target = !sourceUrl.isEmpty() ? sourceUrl : lastEmbedUrl;
+            if (!target.isEmpty()) {
+                failedUrls.remove(target);
+                loadSource(target, sourceName, false, sourceMime);
+            }
         }).show();
     }
 
@@ -848,7 +1245,7 @@ public final class PlayerActivity extends AppCompatActivity {
         UserStore.mergeHistoryEntry(this, title, season, episode, position, duration,
                 watched ? 100 : duration > 0 ? (int) Math.min(100, position * 100L / duration) : 1, watched, sourceUrl);
         if (UserStore.apiBase(this).isEmpty() || offlinePlayback) return;
-        io.execute(() -> {
+        runIo(() -> {
             try { SiteApiClient.saveHistory(this, title, season, episode, position, duration, watched, sourceName); }
             catch (Exception ignored) { }
         });
@@ -857,7 +1254,7 @@ public final class PlayerActivity extends AppCompatActivity {
     private void syncRoomState(boolean playing) {
         if (roomCode == null || roomCode.trim().isEmpty() || UserStore.apiBase(this).isEmpty()) return;
         int position = player == null ? 0 : (int) Math.max(0, player.getCurrentPosition() / 1000);
-        io.execute(() -> {
+        runIo(() -> {
             try { SiteApiClient.syncRoom(this, roomCode, season, episode, playing, position, sourceName); }
             catch (Exception ignored) { }
         });
@@ -875,13 +1272,13 @@ public final class PlayerActivity extends AppCompatActivity {
     private void refreshRoomState() {
         if (roomCode == null || roomCode.trim().isEmpty() || UserStore.apiBase(this).isEmpty()) return;
         String code = roomCode;
-        io.execute(() -> {
+        runIo(() -> {
             SiteApiClient.Room state;
             try { state = SiteApiClient.room(this, code); }
             catch (Exception ignored) { return; }
             if (state == null) return;
             main.post(() -> {
-                if (!isFinishing() && code.equals(roomCode)) applyRoomState(state);
+                if (alive() && code.equals(roomCode)) applyRoomState(state);
             });
         });
     }
@@ -916,7 +1313,7 @@ public final class PlayerActivity extends AppCompatActivity {
 
     private void applyRemoteRoomState(int targetSeason, int targetEpisode, int positionSec,
                                       boolean playing, String remoteSource) {
-        if (roomCode == null || roomCode.isEmpty() || isFinishing()) return;
+        if (roomCode == null || roomCode.isEmpty() || !alive()) return;
         if (targetSeason != season || targetEpisode != episode) {
             loadRoomEpisode(targetSeason, targetEpisode, positionSec, playing, remoteSource);
             return;
@@ -930,11 +1327,14 @@ public final class PlayerActivity extends AppCompatActivity {
         if (key.equals(pendingRoomEpisode)) return;
         pendingRoomEpisode = key;
         final int generation = ++roomSyncGeneration;
-        io.execute(() -> {
+        runIo(() -> {
             String url = "";
             String label = remoteSource == null || remoteSource.trim().isEmpty() ? sourceName : remoteSource;
             try {
                 List<Title.Variant> variants = SiteApiClient.playerVariants(this, title, targetSeason, targetEpisode);
+                if (variants.isEmpty()) {
+                    variants = DirectApis.resolveAllPlayers(title, targetSeason, targetEpisode, UserStore.preferredBalancer(this)).variants;
+                }
                 if (!variants.isEmpty()) {
                     Title.Variant chosen = variants.get(0);
                     String wanted = label.toLowerCase(Locale.ROOT);
@@ -956,7 +1356,7 @@ public final class PlayerActivity extends AppCompatActivity {
             String playerUrl = url;
             String playerLabel = label;
             main.post(() -> {
-                if (generation != roomSyncGeneration || isFinishing() || !key.equals(pendingRoomEpisode)) return;
+                if (generation != roomSyncGeneration || !alive() || !key.equals(pendingRoomEpisode)) return;
                 pendingRoomEpisode = "";
                 if (playerUrl == null || playerUrl.trim().isEmpty()) return;
                 season = targetSeason;
@@ -1005,6 +1405,7 @@ public final class PlayerActivity extends AppCompatActivity {
     }
 
     private void requestDownload() {
+        if (!alive()) return;
         if (offlinePlayback) { Ui.toast(this, "Этот файл уже доступен офлайн"); return; }
         if (sniffer.hasDrm()) {
             new MaterialAlertDialogBuilder(this).setTitle("Скачивание недоступно")
@@ -1055,14 +1456,29 @@ public final class PlayerActivity extends AppCompatActivity {
         downloadButton.setAlpha(1f);
         downloadButton.setEnabled(!offlinePlayback);
         downloadButton.setContentDescription(direct || candidate != null ? "Скачать для офлайн-просмотра" : "Найти поток для скачивания");
-        if (nativeButton != null) nativeButton.setVisibility(!isDirect && candidate != null && !sniffer.hasDrm() ? View.VISIBLE : View.GONE);
+        if (nativeButton != null) {
+            if (isDirect && !lastEmbedUrl.isEmpty() && !offlinePlayback) {
+                nativeButton.setText(R.string.player_back_web);
+                nativeButton.setVisibility(View.VISIBLE);
+            } else if (!isDirect && candidate != null && !sniffer.hasDrm()) {
+                nativeButton.setText(R.string.download_open_native);
+                nativeButton.setVisibility(View.VISIBLE);
+            } else {
+                nativeButton.setVisibility(View.GONE);
+            }
+        }
         if (!isDirect && candidate != null && !sniffer.hasDrm()) sourceHint.setText(getString(R.string.download_detected));
     }
 
     private void openNative() {
         StreamSniffer.Candidate candidate = sniffer.best();
         if (candidate == null) return;
+        if (!isDirect && !sourceUrl.isEmpty()) {
+            lastEmbedUrl = sourceUrl;
+            lastEmbedName = sourceName;
+        }
         DownloadCenter.registerHeaders(candidate.url, candidate.headers());
+        DownloadCenter.setActiveSessionHeaders(candidate.headers());
         loadSource(candidate.url, sourceName, true, candidate.mime);
     }
 
@@ -1157,30 +1573,43 @@ public final class PlayerActivity extends AppCompatActivity {
     }
 
     private void showProviderFullscreen(View view, WebChromeClient.CustomViewCallback callback) {
-        if (providerFullscreenView != null) {
-            callback.onCustomViewHidden();
+        if (view == null || !alive()) {
+            if (callback != null) try { callback.onCustomViewHidden(); } catch (Throwable ignored) { }
             return;
         }
-        providerFullscreenView = view;
+        if (providerFullscreenView != null) {
+            if (callback != null) try { callback.onCustomViewHidden(); } catch (Throwable ignored) { }
+            return;
+        }
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(Color.BLACK);
+        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+        container.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        providerFullscreenView = container;
         providerFullscreenCallback = callback;
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-        decor.addView(view, new ViewGroup.LayoutParams(-1, -1));
+        decor.addView(container, new ViewGroup.LayoutParams(-1, -1));
         infoScroll.setVisibility(View.GONE);
         playerSurface.setVisibility(View.GONE);
         Ui.fullscreenBars(this, true);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         setKeepScreenOn(true);
     }
 
     private void hideProviderFullscreen() {
         if (providerFullscreenView == null) return;
-        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-        decor.removeView(providerFullscreenView);
+        try {
+            ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+            decor.removeView(providerFullscreenView);
+        } catch (Throwable ignored) { }
         providerFullscreenView = null;
-        if (providerFullscreenCallback != null) providerFullscreenCallback.onCustomViewHidden();
+        WebChromeClient.CustomViewCallback cb = providerFullscreenCallback;
         providerFullscreenCallback = null;
-        infoScroll.setVisibility(View.VISIBLE);
-        playerSurface.setVisibility(View.VISIBLE);
+        if (cb != null) try { cb.onCustomViewHidden(); } catch (Throwable ignored) { }
+        if (playerSurface != null) playerSurface.setVisibility(View.VISIBLE);
         Ui.fullscreenBars(this, fullscreen);
+        if (!fullscreen) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        applyPlayerLayout();
         setKeepScreenOn(providerPlaying);
     }
 }

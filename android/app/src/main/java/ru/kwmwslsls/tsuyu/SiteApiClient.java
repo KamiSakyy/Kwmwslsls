@@ -236,12 +236,13 @@ public final class SiteApiClient {
             for (int i = 0; i < balancers.length(); i++) {
                 JSONObject source = balancers.optJSONObject(i);
                 if (source == null) continue;
-                String sourceName = first(source.optString("name"), source.optString("id"), "Источник " + (i + 1));
+                String sourceId = first(source.optString("id"), source.optString("type"), "other");
+                String sourceName = first(source.optString("name"), sourceId, "Источник " + (i + 1));
                 String sourceUrl = first(source.optString("iframeUrl"), source.optString("iframe_url"));
                 JSONArray translations = source.optJSONArray("translations");
                 if (translations == null || translations.length() == 0) {
                     addVariant(variants, nextId++, sourceName, source.optString("quality"),
-                            withEpisodeParams(sourceUrl, season, episode), "siteA");
+                            DirectApis.buildEmbedUrl(sourceUrl, sourceId, title.isSeries(), season, episode), sourceId);
                     continue;
                 }
                 for (int j = 0; j < translations.length(); j++) {
@@ -251,7 +252,7 @@ public final class SiteApiClient {
                     String url = first(translation.optString("iframeUrl"), translation.optString("iframe_url"), sourceUrl);
                     addVariant(variants, nextId++, sourceName + " · " + name,
                             first(translation.optString("quality"), source.optString("quality")),
-                            withEpisodeParams(url, season, episode), "siteA");
+                            DirectApis.buildEmbedUrl(url, sourceId, title.isSeries(), season, episode), sourceId);
                 }
             }
             rememberKind(context, ApiKind.SITE_A);
@@ -283,7 +284,7 @@ public final class SiteApiClient {
         }
         if (variants.isEmpty() && !title.iframeUrl.trim().isEmpty()) {
             addVariant(variants, 1, "Collaps HD", title.quality,
-                    withEpisodeParams(title.iframeUrl, season, episode), "collaps");
+                    DirectApis.buildEmbedUrl(title.iframeUrl, "collaps", title.isSeries(), season, episode), "collaps");
         }
         rememberKind(context, ApiKind.SITE_B);
         return variants;
@@ -715,7 +716,7 @@ public final class SiteApiClient {
                     conn.setRequestMethod("GET");
                     conn.setRequestProperty("Accept", "text/event-stream");
                     conn.setRequestProperty("Cache-Control", "no-cache");
-                    conn.setRequestProperty("User-Agent", "TSUYU-Android/1.0");
+                    conn.setRequestProperty("User-Agent", DirectApis.MOBILE_CHROME_UA);
                     String cookie = cookieHeader(context);
                     if (!cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
                     int status = conn.getResponseCode();
@@ -904,6 +905,7 @@ public final class SiteApiClient {
         for (Title.Variant existing : variants) if (normalizedUrl.equals(existing.url)) return;
         Title.Variant variant = new Title.Variant();
         variant.id = id;
+        variant.source = DirectApis.sourceIdFromUrl(normalizedUrl, type);
         variant.title = title == null || title.trim().isEmpty() ? "Источник" : title.trim();
         variant.quality = quality == null ? "" : quality.trim();
         variant.url = normalizedUrl;
@@ -914,6 +916,8 @@ public final class SiteApiClient {
     private static void copyMissing(Title from, Title to) {
         if (to.id.trim().isEmpty()) to.id = from.id;
         if (to.kpId.trim().isEmpty()) to.kpId = from.kpId;
+        if (to.imdbId.trim().isEmpty()) to.imdbId = from.imdbId;
+        if (to.collapsId <= 0 && from.collapsId > 0) to.collapsId = from.collapsId;
         if (to.title.trim().isEmpty()) to.title = from.title;
         if (to.originalTitle.trim().isEmpty()) to.originalTitle = from.originalTitle;
         if (to.poster.trim().isEmpty()) to.poster = from.poster;
@@ -946,6 +950,8 @@ public final class SiteApiClient {
         title.id = first(raw.optString("id"), raw.optString("collapsId"), raw.optString("collaps_id"));
         title.kpId = first(raw.optString("kpId"), raw.optString("kinopoiskId"),
                 raw.optString("kinopoisk_id"), raw.optString("kp_id"));
+        title.imdbId = first(raw.optString("imdbId"), raw.optString("imdb_id"));
+        title.collapsId = raw.optInt("collapsId", raw.optInt("collaps_id", 0));
         title.poster = first(raw.optString("poster"), raw.optString("posterUrl"),
                 raw.optString("poster_url"), raw.optString("anime_poster_url"));
         title.backdrop = first(raw.optString("backdrop"), raw.optString("backdropUrl"),
@@ -1182,7 +1188,7 @@ public final class SiteApiClient {
         connection.setInstanceFollowRedirects(true);
         connection.setRequestMethod(method);
         connection.setRequestProperty("Accept", "application/json");
-        connection.setRequestProperty("User-Agent", "TSUYU-Android/1.0");
+        connection.setRequestProperty("User-Agent", DirectApis.MOBILE_CHROME_UA);
         String cookies = cookieHeader(context);
         if (!cookies.isEmpty()) connection.setRequestProperty("Cookie", cookies);
         if (body != null && !"GET".equals(method)) {

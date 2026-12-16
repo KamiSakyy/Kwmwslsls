@@ -2,6 +2,7 @@ package ru.kwmwslsls.tsuyu;
 
 import android.content.Context;
 import android.net.Uri;
+import android.webkit.CookieManager;
 
 import androidx.media3.common.C;
 import androidx.media3.database.StandaloneDatabaseProvider;
@@ -41,9 +42,10 @@ public final class DownloadCenter {
     private static final String CACHE_DIR = "offline_media3";
     private static final long CACHE_LIMIT = 4L * 1024 * 1024 * 1024;
     public static final int STOP_REASON_PAUSED = 1;
-    private static final String USER_AGENT = "TSUYU-Android/1.1";
+    private static final String USER_AGENT = DirectApis.MOBILE_CHROME_UA;
     private static final Map<String, Map<String, String>> HEADERS_BY_HOST = new ConcurrentHashMap<>();
     private static final Map<String, Map<String, String>> HEADERS_BY_URL = new ConcurrentHashMap<>();
+    private static volatile Map<String, String> activeSessionHeaders = new LinkedHashMap<>();
     private static volatile DownloadManager manager;
     private static volatile Cache cache;
     private static volatile DataSource.Factory playerDataSource;
@@ -70,21 +72,26 @@ public final class DownloadCenter {
     public static DataSource.Factory playerDataSource(Context context) { return playerDataSource(context, false); }
 
     public static DataSource.Factory playerDataSource(Context context, boolean offline) {
-        manager(context);
         if (offline) {
+            manager(context);
             if (offlineDataSource == null) synchronized (DownloadCenter.class) {
                 if (offlineDataSource == null) offlineDataSource = new CacheDataSource.Factory()
                         .setCache(cache).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(null);
             }
             return offlineDataSource;
         }
-        if (playerDataSource == null) synchronized (DownloadCenter.class) {
-            if (playerDataSource == null) playerDataSource = new CacheDataSource.Factory()
-                    .setCache(cache).setCacheWriteDataSinkFactory(null)
-                    .setUpstreamDataSourceFactory(new DefaultDataSource.Factory(context.getApplicationContext(), httpFactory()))
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+        try {
+            manager(context);
+            if (playerDataSource == null) synchronized (DownloadCenter.class) {
+                if (playerDataSource == null) playerDataSource = new CacheDataSource.Factory()
+                        .setCache(cache).setCacheWriteDataSinkFactory(null)
+                        .setUpstreamDataSourceFactory(new DefaultDataSource.Factory(context.getApplicationContext(), httpFactory()))
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+            }
+            return playerDataSource;
+        } catch (Throwable ignored) {
+            return new DefaultDataSource.Factory(context.getApplicationContext(), httpFactory());
         }
-        return playerDataSource;
     }
 
     public static DownloadRequest buildRequest(Title title, String url, int season, int episode) throws Exception {
@@ -99,7 +106,7 @@ public final class DownloadCenter {
         String id = "tsuyu-" + sha256(title.stableKey() + "|" + season + "|" + episode + "|" + url).substring(0, 32);
         JSONObject metadata = new JSONObject();
         metadata.put("title", title.title);
-        metadata.put("titleJson", title.toJson().toString());
+        metadata.put("titleJson", title.toCompactJson().toString());
         metadata.put("season", season);
         metadata.put("episode", episode);
         metadata.put("mime", StreamUrl.mime(kind));
@@ -135,13 +142,25 @@ public final class DownloadCenter {
         HEADERS_BY_URL.put(normalized, safe);
         String host = StreamUrl.host(normalized);
         if (!host.isEmpty()) HEADERS_BY_HOST.put(host, safe);
+        activeSessionHeaders = safe;
+    }
+
+    public static void setActiveSessionHeaders(Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) return;
+        Map<String, String> safe = new LinkedHashMap<>();
+        for (String name : new String[]{"Referer", "Origin", "User-Agent"}) {
+            String value = StreamSniffer.header(headers, name);
+            if (!value.trim().isEmpty()) safe.put(name, value);
+        }
+        if (!safe.isEmpty()) activeSessionHeaders = safe;
     }
 
     public static Map<String, String> headersFor(String url) {
         Map<String, String> headers = HEADERS_BY_URL.get(StreamUrl.normalize(url));
         if (headers != null) return headers;
         headers = HEADERS_BY_HOST.get(StreamUrl.host(url));
-        return headers == null ? new LinkedHashMap<>() : headers;
+        if (headers != null) return headers;
+        return new LinkedHashMap<>(activeSessionHeaders);
     }
 
     public static boolean isDirectMediaUrl(String raw) { return StreamUrl.isDirect(raw); }
@@ -234,6 +253,12 @@ public final class DownloadCenter {
                             if (original.header(entry.getKey()) == null) request.header(entry.getKey(), entry.getValue());
                         }
                         if (original.header("User-Agent") == null) request.header("User-Agent", USER_AGENT);
+                        if (original.header("Cookie") == null) {
+                            try {
+                                String cookie = CookieManager.getInstance().getCookie(original.url().toString());
+                                if (cookie != null && !cookie.trim().isEmpty()) request.header("Cookie", cookie);
+                            } catch (Throwable ignored) { }
+                        }
                         return chain.proceed(request.build());
                     }).build();
         }

@@ -25,15 +25,18 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 public final class DetailActivity extends AppCompatActivity {
     public static final String EXTRA_TITLE = "title_json";
     public static final String EXTRA_TRANSITION = "poster_transition";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = Executors.newFixedThreadPool(3);
     private Title title;
     private List<KodikApi.Cut> cuts = new ArrayList<>();
     private List<Title.Variant> siteVariants = new ArrayList<>();
@@ -54,9 +57,7 @@ public final class DetailActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        String encoded = getIntent().getStringExtra(EXTRA_TITLE);
-        try { title = Title.fromJson(new JSONObject(encoded == null ? "{}" : encoded)); }
-        catch (Exception ignored) { title = new Title(); }
+        title = Title.fromIntent(getIntent(), EXTRA_TITLE);
         selectedSeason = UserStore.progressSeason(this, title);
         selectedEpisode = UserStore.progressEpisode(this, title);
         setContentView(R.layout.activity_detail);
@@ -80,6 +81,13 @@ public final class DetailActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
+    private boolean alive() { return !isFinishing() && !isDestroyed(); }
+
+    private void runIo(Runnable task) {
+        if (io.isShutdown() || isDestroyed()) return;
+        try { io.execute(task); } catch (RejectedExecutionException ignored) { }
+    }
+
     private void bindViews() {
         ImageButton back = findViewById(R.id.detail_back);
         back.setOnClickListener(v -> { Ui.tap(v); finishAfterTransition(); });
@@ -93,7 +101,7 @@ public final class DetailActivity extends AppCompatActivity {
         likeButton.setOnClickListener(v -> toggleLike());
         findViewById(R.id.detail_room).setOnClickListener(v -> {
             Intent intent = new Intent(this, RoomActivity.class);
-            intent.putExtra(RoomActivity.EXTRA_TITLE, title.toJson().toString());
+            Title.putExtra(intent, RoomActivity.EXTRA_TITLE, title);
             startActivity(intent);
         });
         commentInput = findViewById(R.id.detail_comment_input);
@@ -112,9 +120,7 @@ public final class DetailActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.detail_meta)).setText(meta.trim().isEmpty() ? title.displayCategory() : meta);
         ((TextView) findViewById(R.id.detail_description)).setText(title.description.trim().isEmpty() ? "Описание пока не добавлено." : title.description);
         ((TextView) findViewById(R.id.detail_source_hint)).setText(
-                title.backend.startsWith("site") || "demo".equals(title.backend)
-                        ? "Источники и выбор дорожек зависят от API сайта."
-                        : "Встроенный источник · плеер откроется внутри TSUYU.");
+                "Загружаем источники: Collaps · Veoveo · Kodik · Alloha · Kinobox…");
         ImageView backdrop = findViewById(R.id.detail_backdrop);
         backdrop.setBackgroundResource(R.drawable.bg_poster_placeholder);
         ArtworkLoader.load(backdrop, title.backdrop.trim().isEmpty() ? title.poster : title.backdrop, this::startPostponedEnterTransition);
@@ -191,7 +197,7 @@ public final class DetailActivity extends AppCompatActivity {
                 findViewById(R.id.seasons_scroll).setVisibility(View.GONE);
             }
             List<Title.Episode> episodes = episodesForSelectedSeason(seasons);
-            int count = Math.min(episodes.size(), 48);
+            int count = Math.min(episodes.size(), 150);
             for (int i = 0; i < count; i++) {
                 Title.Episode episode = episodes.get(i);
                 FrameLayout card = new FrameLayout(this);
@@ -267,9 +273,35 @@ public final class DetailActivity extends AppCompatActivity {
     private void renderVariants() {
         Ui.change(variantList);
         variantList.removeAllViews();
+        if (!siteVariants.isEmpty()) {
+            Set<String> shownSources = new LinkedHashSet<>();
+            int shown = 0;
+            // First show the best chip per distinct balancer, then remaining voice variants up to 14
+            for (Title.Variant variant : siteVariants) {
+                String src = DirectApis.sourceIdFromUrl(variant.url, variant.source);
+                if (!shownSources.add(src)) continue;
+                addVariantChip(variant, shown == 0);
+                shown++;
+            }
+            for (Title.Variant variant : siteVariants) {
+                if (shown >= 14) break;
+                String src = DirectApis.sourceIdFromUrl(variant.url, variant.source);
+                boolean isFirstOfSource = false;
+                for (Title.Variant candidate : siteVariants) {
+                    if (DirectApis.sourceIdFromUrl(candidate.url, candidate.source).equals(src)) {
+                        isFirstOfSource = candidate == variant;
+                        break;
+                    }
+                }
+                if (isFirstOfSource) continue;
+                addVariantChip(variant, false);
+                shown++;
+            }
+            return;
+        }
         if (!cuts.isEmpty()) {
             for (KodikApi.Cut cut : cuts) {
-                String label = cut.title;
+                String label = "Kodik · " + cut.title;
                 if (!cut.quality.trim().isEmpty()) label += " · " + cut.quality;
                 TextView chip = Ui.chip(this, label, selectedCut != null && selectedCut.id == cut.id && selectedCut.url.equals(cut.url));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -278,61 +310,88 @@ public final class DetailActivity extends AppCompatActivity {
                     Ui.tap(v);
                     selectedCut = cut;
                     if (!cut.seasons.isEmpty()) selectedSeason = cut.seasons.get(0).number;
-                    renderDetail();
+                    String url = DirectApis.kodikEpisodeUrl(cut, title.isSeries(), selectedSeason, selectedEpisode);
+                    startPlaybackWithUrl(url, "Kodik · " + cut.title, selectedSeason, selectedEpisode, true);
                 });
                 variantList.addView(chip, lp);
             }
             return;
         }
-        if (!siteVariants.isEmpty()) {
-            for (Title.Variant variant : siteVariants) {
-                String label = variant.title + (variant.quality.trim().isEmpty() ? "" : " · " + variant.quality);
-                TextView chip = Ui.chip(this, label, false);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                lp.rightMargin = Ui.dp(this, 8);
-                chip.setOnClickListener(v -> startPlaybackWithUrl(variant.url, null, variant.title,
-                        selectedSeason, selectedEpisode));
-                variantList.addView(chip, lp);
-            }
-            return;
-        }
         if (!title.variants.isEmpty()) {
-            for (Title.Variant variant : title.variants) {
-                String label = variant.title + (variant.quality.trim().isEmpty() ? "" : " · " + variant.quality);
-                TextView chip = Ui.chip(this, label, false);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                lp.rightMargin = Ui.dp(this, 8);
-                chip.setOnClickListener(v -> startPlaybackWithUrl(variant.url, null, variant.title,
-                        selectedSeason, selectedEpisode));
-                variantList.addView(chip, lp);
-            }
+            for (Title.Variant variant : title.variants) addVariantChip(variant, false);
             return;
         }
-        if (!title.voices.isEmpty()) {
-            TextView hint = Ui.text(this, "Озвучки доступны в меню источника", 12, Ui.SECONDARY, false);
-            hint.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
-            variantList.addView(hint);
-        } else {
-            TextView hint = Ui.text(this, "Источник выберется при запуске", 12, Ui.SECONDARY, false);
-            hint.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
-            variantList.addView(hint);
-        }
+        TextView hint = Ui.text(this, "Источник подберётся при запуске", 12, Ui.SECONDARY, false);
+        hint.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
+        variantList.addView(hint);
+    }
+
+    private void addVariantChip(Title.Variant variant, boolean active) {
+        String label = variant.title + (variant.quality.trim().isEmpty() ? "" : " · " + variant.quality);
+        TextView chip = Ui.chip(this, label, active);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = Ui.dp(this, 8);
+        chip.setOnClickListener(v -> {
+            Ui.tap(v);
+            String url = DirectApis.buildEmbedUrl(variant.url, variant.source, title.isSeries(), selectedSeason, selectedEpisode);
+            startPlaybackWithUrl(url, variant.title, selectedSeason, selectedEpisode, true);
+        });
+        variantList.addView(chip, lp);
     }
 
     private void reloadPlayerVariants() {
-        if (!title.backend.startsWith("site") || UserStore.apiBase(this).isEmpty()) return;
         final int season = selectedSeason;
         final int episode = selectedEpisode;
-        io.execute(() -> {
-            List<Title.Variant> result = new ArrayList<>();
-            try { result = SiteApiClient.playerVariants(this, title, season, episode); } catch (Exception ignored) { }
+        final String pref = UserStore.preferredBalancer(this);
+        runIo(() -> {
+            DirectApis.PlayerBundle direct = DirectApis.resolveAllPlayers(title, season, episode, pref);
+            List<Title.Variant> result = new ArrayList<>(direct.variants);
+            if (!UserStore.apiBase(this).trim().isEmpty()) {
+                try {
+                    for (Title.Variant v : SiteApiClient.playerVariants(this, title, season, episode)) {
+                        if (!containsUrl(result, v.url)) result.add(v);
+                    }
+                } catch (Exception ignored) { }
+            }
             List<Title.Variant> variants = result;
+            List<KodikApi.Cut> foundCuts = direct.kodikCuts;
             main.post(() -> {
-                if (isFinishing() || selectedSeason != season || selectedEpisode != episode) return;
-                siteVariants = variants;
+                if (!alive() || selectedSeason != season || selectedEpisode != episode) return;
+                if (!variants.isEmpty()) siteVariants = variants;
+                if (!foundCuts.isEmpty()) cuts = foundCuts;
+                updateSourceHint();
                 renderVariants();
             });
         });
+    }
+
+    private static boolean containsUrl(List<Title.Variant> list, String url) {
+        if (url == null) return false;
+        for (Title.Variant v : list) if (url.equals(v.url)) return true;
+        return false;
+    }
+
+    private void updateSourceHint() {
+        TextView hint = findViewById(R.id.detail_source_hint);
+        if (hint == null) return;
+        Set<String> names = new LinkedHashSet<>();
+        for (Title.Variant v : siteVariants) {
+            names.add(DirectApis.balancerLabel(DirectApis.sourceIdFromUrl(v.url, v.source)));
+        }
+        if (names.isEmpty() && !cuts.isEmpty()) names.add("Kodik");
+        if (names.isEmpty()) {
+            hint.setText("Встроенный плеер · нажмите «Смотреть», чтобы подобрать источник.");
+        } else {
+            StringBuilder sb = new StringBuilder("Источники (");
+            sb.append(names.size()).append("): ");
+            boolean first = true;
+            for (String n : names) {
+                if (!first) sb.append(" · ");
+                first = false;
+                sb.append(n);
+            }
+            hint.setText(sb.toString());
+        }
     }
 
     private void renderComments() {
@@ -397,7 +456,7 @@ public final class DetailActivity extends AppCompatActivity {
         }
         commentInput.setEnabled(false);
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(commentInput.getWindowToken(), 0);
-        io.execute(() -> {
+        runIo(() -> {
             JSONArray result = new JSONArray();
             String error = "";
             try {
@@ -407,6 +466,7 @@ public final class DetailActivity extends AppCompatActivity {
             JSONArray loaded = result;
             String message = error;
             main.post(() -> {
+                if (!alive()) return;
                 commentInput.setEnabled(true);
                 if (!message.isEmpty()) { Ui.toast(this, message); return; }
                 commentInput.setText("");
@@ -419,14 +479,14 @@ public final class DetailActivity extends AppCompatActivity {
 
     private void reactToComment(int commentId, String emoji) {
         if (commentId <= 0) return;
-        io.execute(() -> {
+        runIo(() -> {
             JSONArray updated = new JSONArray();
             try {
                 SiteApiClient.reactComment(this, title, commentId, emoji);
                 updated = SiteApiClient.comments(this, title);
             } catch (Exception ignored) { }
             JSONArray result = updated;
-            main.post(() -> { comments = result; renderComments(); });
+            main.post(() -> { if (!alive()) return; comments = result; renderComments(); });
         });
     }
 
@@ -436,11 +496,12 @@ public final class DetailActivity extends AppCompatActivity {
             return;
         }
         likeButton.setEnabled(false);
-        io.execute(() -> {
+        runIo(() -> {
             JSONObject response = null;
             try { response = SiteApiClient.toggleLike(this, title); } catch (Exception ignored) { }
             JSONObject result = response;
             main.post(() -> {
+                if (!alive()) return;
                 likeButton.setEnabled(true);
                 if (result == null) { Ui.toast(this, "Не удалось обновить лайк"); return; }
                 title.liked = result.optBoolean("liked", !title.liked);
@@ -460,48 +521,53 @@ public final class DetailActivity extends AppCompatActivity {
 
     private void loadDetails() {
         final int generation = ++detailGeneration;
-        io.execute(() -> {
-            List<KodikApi.Cut> foundCuts = new ArrayList<>();
-            List<Title.Variant> foundVariants = new ArrayList<>();
-            JSONArray foundComments = new JSONArray();
-            Title expanded = title;
+        final String pref = UserStore.preferredBalancer(this);
+        final Title snapshot = title;
+        runIo(() -> {
             int season = selectedSeason;
             int episode = selectedEpisode;
-            try {
-                if ("kodik".equals(title.backend)) {
-                    foundCuts = KodikApi.fetchCuts(title);
-                    if (!UserStore.apiBase(this).trim().isEmpty()) {
-                        try {
-                            expanded = SiteApiClient.resolveTitle(this, title);
-                            foundVariants = SiteApiClient.playerVariants(this, expanded, season, episode);
-                            foundComments = SiteApiClient.comments(this, expanded);
-                            foundCuts.clear();
-                        } catch (Exception ignored) { }
+            DirectApis.DetailBundle direct = DirectApis.enrichDetails(snapshot, season, episode, pref);
+            Title expanded = direct.title != null ? direct.title : snapshot;
+            List<KodikApi.Cut> foundCuts = new ArrayList<>(direct.kodikCuts);
+            List<Title.Variant> foundVariants = new ArrayList<>(direct.variants);
+            JSONArray foundComments = new JSONArray();
+            if (!UserStore.apiBase(this).trim().isEmpty()) {
+                try {
+                    Title fromSite = "kodik".equals(expanded.backend)
+                            ? SiteApiClient.resolveTitle(this, expanded)
+                            : SiteApiClient.detail(this, expanded);
+                    if (fromSite != null) {
+                        if (expanded.description.isEmpty() && !fromSite.description.isEmpty()) expanded.description = fromSite.description;
+                        if (expanded.seasons.isEmpty() && !fromSite.seasons.isEmpty()) expanded.seasons.addAll(fromSite.seasons);
+                        expanded.liked = fromSite.liked;
+                        expanded.likesCount = Math.max(expanded.likesCount, fromSite.likesCount);
+                        if (fromSite.backend.startsWith("site")) expanded.backend = fromSite.backend;
                     }
-                } else if (!UserStore.apiBase(this).trim().isEmpty()) {
-                    expanded = SiteApiClient.detail(this, title);
-                    foundVariants = SiteApiClient.playerVariants(this, expanded, season, episode);
+                    for (Title.Variant v : SiteApiClient.playerVariants(this, expanded, season, episode)) {
+                        if (!containsUrl(foundVariants, v.url)) foundVariants.add(v);
+                    }
                     foundComments = SiteApiClient.comments(this, expanded);
-                }
-            } catch (Exception ignored) { }
+                } catch (Exception ignored) { }
+            }
             Title finalExpanded = expanded;
             List<KodikApi.Cut> finalCuts = foundCuts;
             List<Title.Variant> finalVariants = foundVariants;
             JSONArray finalComments = foundComments;
             main.post(() -> {
-                if (isFinishing() || generation != detailGeneration) return;
+                if (!alive() || generation != detailGeneration) return;
                 title = finalExpanded;
                 cuts = finalCuts;
                 siteVariants = finalVariants;
                 comments = finalComments;
                 if (selectedCut == null && !cuts.isEmpty()) selectedCut = cuts.get(0);
-                if (selectedCut != null && !selectedCut.seasons.isEmpty()) {
+                List<Title.Season> seasons = activeSeasons();
+                if (!seasons.isEmpty()) {
                     boolean seasonFound = false;
-                    for (Title.Season candidate : selectedCut.seasons) {
+                    for (Title.Season candidate : seasons) {
                         if (candidate.number == selectedSeason) { seasonFound = true; break; }
                     }
-                    if (!seasonFound) selectedSeason = selectedCut.seasons.get(0).number;
-                    List<Title.Episode> available = episodesForSelectedSeason(selectedCut.seasons);
+                    if (!seasonFound) selectedSeason = seasons.get(0).number;
+                    List<Title.Episode> available = episodesForSelectedSeason(seasons);
                     boolean episodeFound = false;
                     for (Title.Episode candidate : available) {
                         if (candidate.number == selectedEpisode) { episodeFound = true; break; }
@@ -510,11 +576,18 @@ public final class DetailActivity extends AppCompatActivity {
                 }
                 ((TextView) findViewById(R.id.detail_title)).setText(title.title);
                 ((TextView) findViewById(R.id.detail_description)).setText(title.description.trim().isEmpty() ? "Описание пока не добавлено." : title.description);
+                String meta = title.year > 0 ? String.valueOf(title.year) : "";
+                if (!title.countries.isEmpty()) meta += (meta.isEmpty() ? "" : "  ·  ") + title.countries.get(0);
+                if (!title.genres.isEmpty()) meta += (meta.isEmpty() ? "" : "  ·  ") + title.genres.get(0);
+                if (title.rating > 0) meta += (meta.isEmpty() ? "" : "  ·  ") + String.format(java.util.Locale.US, "★ %.1f", title.rating);
+                if (title.episodesTotal > 0) meta += (meta.isEmpty() ? "" : "  ·  ") + title.episodesTotal + " сер.";
+                if (!meta.trim().isEmpty()) ((TextView) findViewById(R.id.detail_meta)).setText(meta);
                 if (!title.backdrop.trim().isEmpty()) ArtworkLoader.load((ImageView) findViewById(R.id.detail_backdrop), title.backdrop);
                 ImageButton favorite = findViewById(R.id.detail_favorite);
                 updateFavorite(favorite);
                 likeButton.setVisibility("siteA".equals(title.backend) ? View.VISIBLE : View.GONE);
                 updateLike();
+                updateSourceHint();
                 renderDetail();
             });
         });
@@ -527,12 +600,12 @@ public final class DetailActivity extends AppCompatActivity {
         updateFavorite(imageButton);
         Ui.toast(this, added ? "Добавлено в коллекцию" : "Удалено из коллекции");
         if (UserStore.apiBase(this).isEmpty() || !title.backend.startsWith("site")) return;
-        io.execute(() -> {
+        runIo(() -> {
             Boolean state = null;
             try { state = SiteApiClient.toggleFavorite(this, title, !added); } catch (Exception ignored) { }
             Boolean serverState = state;
             main.post(() -> {
-                if (serverState == null) return;
+                if (!alive() || serverState == null) return;
                 title.favorited = serverState;
                 if (serverState) UserStore.addFavorite(this, title);
                 else UserStore.removeFavorite(this, title);
@@ -547,107 +620,96 @@ public final class DetailActivity extends AppCompatActivity {
         if (bookmarkButton != null) bookmarkButton.setText(favorite ? "✓   В коллекции" : "♡   В коллекцию");
     }
 
-    private void startPlayback(Title.Episode selectedEpisode) {
-        String url = "";
+    private void startPlayback(Title.Episode pickedEpisode) {
         String episodeTitle = title.title;
         int season = selectedSeason;
         int episode = this.selectedEpisode;
-        if (selectedEpisode != null) {
-            url = selectedEpisode.url;
-            season = selectedEpisode.season > 0 ? selectedEpisode.season : selectedSeason;
-            episode = selectedEpisode.number;
-            episodeTitle = selectedEpisode.title == null || selectedEpisode.title.trim().isEmpty()
-                    ? "Серия " + episode : selectedEpisode.title;
-        } else if (selectedCut != null) {
-            url = selectedCut.url;
-            if (selectedCut.serial && !selectedCut.seasons.isEmpty()) {
-                Title.Season chosen = selectedCut.seasons.get(0);
-                for (Title.Season candidate : selectedCut.seasons) if (candidate.number == selectedSeason) chosen = candidate;
-                season = chosen.number;
-                if (!chosen.episodes.isEmpty()) {
-                    Title.Episode selected = chosen.episodes.get(0);
-                    for (Title.Episode candidate : chosen.episodes) {
-                        if (candidate.number == this.selectedEpisode) { selected = candidate; break; }
-                    }
-                    url = selected.url;
-                    episode = selected.number;
-                    episodeTitle = selected.title == null || selected.title.trim().isEmpty()
-                            ? "Серия " + episode : selected.title;
-                } else url = episodeUrl(url, season, this.selectedEpisode);
-            }
-        } else {
-            List<Title.Season> seasons = activeSeasons();
-            List<Title.Episode> episodes = episodesForSelectedSeason(seasons);
-            if (!episodes.isEmpty()) {
-                Title.Episode selected = episodes.get(0);
-                for (Title.Episode candidate : episodes) {
-                    if (candidate.number == this.selectedEpisode) { selected = candidate; break; }
+        if (pickedEpisode != null) {
+            season = pickedEpisode.season > 0 ? pickedEpisode.season : selectedSeason;
+            episode = pickedEpisode.number;
+            episodeTitle = pickedEpisode.title == null || pickedEpisode.title.trim().isEmpty()
+                    ? "Серия " + episode : pickedEpisode.title;
+        } else if (title.isSeries()) {
+            List<Title.Episode> episodes = episodesForSelectedSeason(activeSeasons());
+            for (Title.Episode candidate : episodes) {
+                if (candidate.number == this.selectedEpisode) {
+                    season = candidate.season > 0 ? candidate.season : selectedSeason;
+                    episode = candidate.number;
+                    episodeTitle = candidate.title == null || candidate.title.trim().isEmpty()
+                            ? "Серия " + episode : candidate.title;
+                    break;
                 }
-                url = selected.url;
-                season = selected.season > 0 ? selected.season : selectedSeason;
-                episode = selected.number;
-                episodeTitle = selected.title == null || selected.title.trim().isEmpty()
-                        ? "Серия " + episode : selected.title;
-            } else url = title.iframeUrl;
+            }
         }
-        if ((url == null || url.trim().isEmpty()) && title.backend.startsWith("site")
-                && !UserStore.apiBase(this).trim().isEmpty()) {
+        String url = "";
+        if (!siteVariants.isEmpty()) {
+            Title.Variant best = siteVariants.get(0);
+            url = DirectApis.buildEmbedUrl(best.url, best.source, title.isSeries(), season, episode);
+        } else if (pickedEpisode != null && Title.hasValue(pickedEpisode.url)) {
+            url = pickedEpisode.url;
+        } else if (selectedCut != null) {
+            url = DirectApis.kodikEpisodeUrl(selectedCut, title.isSeries(), season, episode);
+        } else if (Title.hasValue(title.iframeUrl)) {
+            url = DirectApis.buildEmbedUrl(title.iframeUrl, DirectApis.sourceIdFromUrl(title.iframeUrl, "collaps"),
+                    title.isSeries(), season, episode);
+        }
+        if (url == null || url.trim().isEmpty()) {
             resolvePlayback(season, episode, episodeTitle);
             return;
         }
-        startPlaybackWithUrl(url, selectedEpisode, episodeTitle, season, episode);
+        startPlaybackWithUrl(url, episodeTitle, season, episode, false);
     }
 
     private void resolvePlayback(int season, int episode, String label) {
         playButton.setEnabled(false);
-        io.execute(() -> {
-            List<Title.Variant> sources = new ArrayList<>();
-            String error = "Для этой серии API не вернул ссылку на плеер.";
-            try {
-                sources = SiteApiClient.playerVariants(this, title, season, episode);
-            } catch (Exception e) { if (e.getMessage() != null) error = e.getMessage(); }
+        final String pref = UserStore.preferredBalancer(this);
+        runIo(() -> {
+            DirectApis.PlayerBundle direct = DirectApis.resolveAllPlayers(title, season, episode, pref);
+            List<Title.Variant> sources = new ArrayList<>(direct.variants);
+            if (!UserStore.apiBase(this).trim().isEmpty()) {
+                try {
+                    for (Title.Variant v : SiteApiClient.playerVariants(this, title, season, episode)) {
+                        if (!containsUrl(sources, v.url)) sources.add(v);
+                    }
+                } catch (Exception ignored) { }
+            }
             List<Title.Variant> result = sources;
-            String message = error;
             main.post(() -> {
+                if (!alive()) return;
                 playButton.setEnabled(true);
                 if (result.isEmpty()) {
                     new MaterialAlertDialogBuilder(this).setTitle("Источник не найден")
-                            .setMessage(message).setPositiveButton("Понятно", null).show();
+                            .setMessage("Ни один из балансеров (Collaps, Veoveo, Kodik, Alloha) не вернул ссылку для этого тайтла.")
+                            .setPositiveButton("Понятно", null).show();
                     return;
                 }
                 siteVariants = result;
+                updateSourceHint();
+                renderVariants();
                 Title.Variant source = result.get(0);
-                startPlaybackWithUrl(source.url, null, label + " · " + source.title, season, episode);
+                startPlaybackWithUrl(source.url, label + " · " + source.title, season, episode, false);
             });
         });
     }
 
-    private void startPlaybackWithUrl(String url, Title.Episode episode, String label) {
-        startPlaybackWithUrl(url, episode, label, selectedSeason, episode == null ? 1 : episode.number);
-    }
-
-    private void startPlaybackWithUrl(String url, Title.Episode episode, String label, int season, int episodeNo) {
+    private void startPlaybackWithUrl(String url, String label, int season, int episodeNo, boolean explicitSource) {
         if (url == null || url.trim().isEmpty()) {
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle("Источник не найден")
-                    .setMessage("В данных каталога нет адреса для воспроизведения.")
-                    .setPositiveButton("Понятно", null).show();
+            resolvePlayback(season, episodeNo, label == null ? title.title : label);
             return;
         }
         UserStore.saveProgress(this, title, season, episodeNo, url);
         Intent intent = new Intent(this, PlayerActivity.class);
-        intent.putExtra(PlayerActivity.EXTRA_TITLE, title.toJson().toString());
+        Title.putExtra(intent, PlayerActivity.EXTRA_TITLE, title);
         intent.putExtra(PlayerActivity.EXTRA_URL, url);
         intent.putExtra(PlayerActivity.EXTRA_SEASON, season);
         intent.putExtra(PlayerActivity.EXTRA_EPISODE, episodeNo);
         intent.putExtra(PlayerActivity.EXTRA_EPISODE_TITLE, label == null ? "" : label);
         intent.putExtra(PlayerActivity.EXTRA_CUT_ID, selectedCut == null ? -1 : selectedCut.id);
+        intent.putExtra(PlayerActivity.EXTRA_EXPLICIT_SOURCE, explicitSource);
         startActivity(intent);
     }
 
     private String episodeUrl(String base, int season, int episode) {
-        if (base == null || base.trim().isEmpty()) return "";
-        String join = base.contains("?") ? "&" : "?";
-        return base + join + "season=" + season + "&episode=" + episode;
+        return DirectApis.buildEmbedUrl(base, DirectApis.sourceIdFromUrl(base, "collaps"), title.isSeries(), season, episode);
     }
 }

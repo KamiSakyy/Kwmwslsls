@@ -13,6 +13,13 @@
 # XML LayoutInflater instantiates this custom view and its constructors.
 -keep public class ru.kwmwslsls.tsuyu.VideoSurface { public <init>(android.content.Context); public <init>(android.content.Context, android.util.AttributeSet); public <init>(android.content.Context, android.util.AttributeSet, int); }
 
+# Keep Media3 factories and downloaders instantiated reflectively by DefaultMediaSourceFactory / DefaultDownloaderFactory.
+-keep class androidx.media3.exoplayer.hls.HlsMediaSource$Factory { <init>(...); }
+-keep class androidx.media3.exoplayer.dash.DashMediaSource$Factory { <init>(...); }
+-keep class androidx.media3.exoplayer.source.ProgressiveMediaSource$Factory { <init>(...); }
+-keep class androidx.media3.exoplayer.hls.offline.HlsDownloader { <init>(...); }
+-keep class androidx.media3.exoplayer.dash.offline.DashDownloader { <init>(...); }
+
 # Media3, Material, Glide and OkHttp provide their own consumer rules. Keep useful
 # crash stack traces without keeping entire application models or external libraries.
 -keepattributes SourceFile,LineNumberTable

@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /** Native lobby and chat for the watch-room endpoints in both reference sites. */
 public final class RoomActivity extends AppCompatActivity {
@@ -53,10 +54,9 @@ public final class RoomActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        try {
-            String json = getIntent().getStringExtra(EXTRA_TITLE);
-            if (json != null) requestedTitle = Title.fromJson(new JSONObject(json));
-        } catch (Exception ignored) { }
+        if (getIntent().hasExtra(EXTRA_TITLE) || getIntent().hasExtra(EXTRA_TITLE + "_ref")) {
+            requestedTitle = Title.fromIntent(getIntent(), EXTRA_TITLE);
+        }
         roomCode = getIntent().getStringExtra(EXTRA_CODE);
         if (roomCode == null) roomCode = "";
         setContentView(buildPage());
@@ -86,6 +86,11 @@ public final class RoomActivity extends AppCompatActivity {
         if (stream != null) stream.close();
         io.shutdownNow();
         super.onDestroy();
+    }
+
+    private void runIo(Runnable task) {
+        if (io.isShutdown() || isDestroyed()) return;
+        try { io.execute(task); } catch (RejectedExecutionException ignored) { }
     }
 
     private View buildPage() {
@@ -165,7 +170,7 @@ public final class RoomActivity extends AppCompatActivity {
 
     private void loadRoomList() {
         if (UserStore.apiBase(this).isEmpty()) return;
-        io.execute(() -> {
+        runIo(() -> {
             List<SiteApiClient.Room> rooms = new ArrayList<>();
             try { rooms = SiteApiClient.rooms(this); } catch (Exception ignored) { }
             List<SiteApiClient.Room> result = rooms;
@@ -194,7 +199,7 @@ public final class RoomActivity extends AppCompatActivity {
         if (requestedTitle == null) return;
         if (UserStore.apiBase(this).isEmpty()) { showApiPrompt(); return; }
         Ui.toast(this, "Создаём комнату…");
-        io.execute(() -> {
+        runIo(() -> {
             SiteApiClient.Room created = null;
             String error = "Не удалось создать комнату";
             try {
@@ -243,7 +248,7 @@ public final class RoomActivity extends AppCompatActivity {
             content.removeAllViews();
             addText(content, "Подключаемся к комнате " + roomCode + "…", 14, Ui.SECONDARY, false);
         }
-        io.execute(() -> {
+        runIo(() -> {
             SiteApiClient.Room found = null;
             String error = "";
             try { found = SiteApiClient.room(this, roomCode); }
@@ -361,7 +366,7 @@ public final class RoomActivity extends AppCompatActivity {
     private void syncRoom(int season, int episode, boolean playing) {
         if (room == null) return;
         int position = season == room.season && episode == room.episode ? room.positionSec : 0;
-        io.execute(() -> {
+        runIo(() -> {
             boolean ok = false;
             try { SiteApiClient.syncRoom(this, room.code, season, episode, playing, position, "Collaps HD"); ok = true; }
             catch (Exception ignored) { }
@@ -379,7 +384,7 @@ public final class RoomActivity extends AppCompatActivity {
         if (text.length() > 600) { Ui.toast(this, "Сообщение слишком длинное"); return; }
         messageInput.setEnabled(false);
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(messageInput.getWindowToken(), 0);
-        io.execute(() -> {
+        runIo(() -> {
             boolean ok = false;
             try { SiteApiClient.sendRoomMessage(this, roomCode, text, UserStore.apiDisplayName(this)); ok = true; }
             catch (Exception ignored) { }
@@ -394,7 +399,7 @@ public final class RoomActivity extends AppCompatActivity {
 
     private void react(int messageId, String emoji) {
         if (messageId <= 0) return;
-        io.execute(() -> {
+        runIo(() -> {
             try { SiteApiClient.reactRoomMessage(this, roomCode, messageId, emoji); } catch (Exception ignored) { }
             main.post(() -> refreshRoom(false));
         });
@@ -403,22 +408,33 @@ public final class RoomActivity extends AppCompatActivity {
     private void launchRoomPlayer() {
         if (room == null || room.title == null) return;
         Ui.toast(this, "Получаем ссылку на эпизод…");
-        io.execute(() -> {
+        runIo(() -> {
             String url = room.title.iframeUrl;
             String source = "Источник";
             try {
                 List<Title.Variant> variants = SiteApiClient.playerVariants(this, room.title, room.season, room.episode);
                 if (!variants.isEmpty()) { url = variants.get(0).url; source = variants.get(0).title; }
             } catch (Exception ignored) { }
+            if (url == null || url.trim().isEmpty()) {
+                try {
+                    DirectApis.PlayerBundle direct = DirectApis.resolveAllPlayers(
+                            room.title, room.season, room.episode, UserStore.preferredBalancer(this));
+                    if (!direct.variants.isEmpty()) {
+                        url = direct.variants.get(0).url;
+                        source = direct.variants.get(0).title;
+                    }
+                } catch (Exception ignored) { }
+            }
             String playerUrl = url;
             String sourceName = source;
             main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 if (playerUrl == null || playerUrl.trim().isEmpty()) {
                     Ui.toast(this, "В комнате пока нет ссылки на этот источник");
                     return;
                 }
                 Intent intent = new Intent(this, PlayerActivity.class);
-                intent.putExtra(PlayerActivity.EXTRA_TITLE, room.title.toJson().toString());
+                Title.putExtra(intent, PlayerActivity.EXTRA_TITLE, room.title);
                 intent.putExtra(PlayerActivity.EXTRA_URL, playerUrl);
                 intent.putExtra(PlayerActivity.EXTRA_SEASON, room.season);
                 intent.putExtra(PlayerActivity.EXTRA_EPISODE, room.episode);

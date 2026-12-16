@@ -48,7 +48,7 @@ public final class UserStore {
                 map.remove(key);
                 added = false;
             } else {
-                map.put(key, title.toJson());
+                map.put(key, title.toCompactJson());
                 added = true;
             }
             prefs(context).edit().putString("favorites", map.toString()).apply();
@@ -61,7 +61,7 @@ public final class UserStore {
         if (title == null) return;
         try {
             JSONObject map = new JSONObject(prefs(context).getString("favorites", "{}"));
-            map.put(title.stableKey(), title.toJson());
+            map.put(title.stableKey(), title.toCompactJson());
             title.favorited = true;
             prefs(context).edit().putString("favorites", map.toString()).apply();
         } catch (Exception ignored) { }
@@ -83,7 +83,7 @@ public final class UserStore {
             JSONObject map = new JSONObject(prefs(context).getString("favorites", "{}"));
             for (Title title : remote) if (title != null) {
                 title.favorited = true;
-                map.put(title.stableKey(), title.toJson());
+                map.put(title.stableKey(), title.toCompactJson());
             }
             prefs(context).edit().putString("favorites", map.toString()).apply();
         } catch (Exception ignored) { }
@@ -95,7 +95,7 @@ public final class UserStore {
         if (title == null) return;
         try {
             JSONObject map = new JSONObject(prefs(context).getString("history", "{}"));
-            JSONObject entry = title.toJson();
+            JSONObject entry = title.toCompactJson();
             entry.put("progressSeason", Math.max(1, season));
             entry.put("progressEpisode", Math.max(1, episode));
             entry.put("progressSec", Math.max(0, progressSec));
@@ -113,7 +113,7 @@ public final class UserStore {
         try {
             JSONObject map = new JSONObject(prefs(context).getString("history", "{}"));
             JSONObject previous = map.optJSONObject(title.stableKey());
-            JSONObject entry = title.toJson();
+            JSONObject entry = title.toCompactJson();
             if (previous != null && previous.optInt("progressSeason", 1) == season && previous.optInt("progressEpisode", 1) == episode) {
                 for (String field : new String[]{"progressSec", "durationSec", "progressPercent", "watched"}) {
                     if (previous.has(field)) entry.put(field, previous.get(field));
@@ -210,5 +210,15 @@ public final class UserStore {
 
     public static void clearHistory(Context context) {
         prefs(context).edit().putString("history", "{}").apply();
+    }
+
+    public static String preferredBalancer(Context context) {
+        String value = prefs(context).getString("preferred_balancer", "auto").trim().toLowerCase(java.util.Locale.ROOT);
+        return value.isEmpty() ? "auto" : value;
+    }
+
+    public static void setPreferredBalancer(Context context, String value) {
+        String clean = value == null || value.trim().isEmpty() ? "auto" : value.trim().toLowerCase(java.util.Locale.ROOT);
+        prefs(context).edit().putString("preferred_balancer", clean).apply();
     }
 }

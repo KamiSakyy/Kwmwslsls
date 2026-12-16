@@ -1,6 +1,5 @@
 package ru.kwmwslsls.tsuyu;
 
-import android.content.Context;
 import android.util.Base64;
 
 import org.json.JSONArray;
@@ -13,15 +12,17 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Arrays;
-import java.util.HashSet;
 import java.util.Set;
 
-/** Java port of the Kodik catalogue client shipped with the supplied web prototype. */
+/** Java port of Site 3's Kodik API client with token rotation, dynamic token fallback and caching. */
 public final class KodikApi {
     private static final String API = "https://kodik-api.com";
     private static final String[] ENCODED_TOKENS = {
@@ -31,116 +32,167 @@ public final class KodikApi {
     };
     private static final Set<String> ALLOWED_TYPES = new HashSet<>(Arrays.asList(
             "foreign-serial", "foreign-movie", "multi-part-film",
+            "russian-serial", "russian-movie",
             "anime-serial", "anime-movie", "cartoon-serial", "cartoon-movie"
     ));
+    private static final Map<String, List<Cut>> CUTS_CACHE = new LinkedHashMap<String, List<Cut>>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, List<Cut>> eldest) {
+            return size() > 160;
+        }
+    };
     private static volatile int tokenIndex;
+
     private KodikApi() { }
 
     public static List<Title> latestDramas() throws Exception {
         Map<String, String> params = new LinkedHashMap<>();
         params.put("types", "foreign-serial");
-        params.put("countries", "Корея Южная");
+        params.put("countries", "Корея Южная,Китай,Япония");
         params.put("sort", "updated_at");
         params.put("order", "desc");
         params.put("limit", "60");
-        return group(request("list", params).optJSONArray("results"));
+        return group(request("list", params, true).optJSONArray("results"));
     }
 
     public static List<Title> category(String category) throws Exception {
+        return category(category, "rating");
+    }
+
+    public static List<Title> category(String category, String sort) throws Exception {
         Map<String, String> params = new LinkedHashMap<>();
-        if ("anime".equals(category)) params.put("types", "anime-serial,anime-movie");
-        else if ("film".equals(category)) params.put("types", "foreign-movie,multi-part-film");
-        else if ("dorama".equals(category)) {
+        if ("anime".equals(category)) {
+            params.put("types", "anime-serial,anime-movie");
+        } else if ("film".equals(category)) {
+            params.put("types", "foreign-movie,multi-part-film");
+            params.put("camrip", "false");
+        } else if ("dorama".equals(category)) {
             params.put("types", "foreign-serial");
-            params.put("countries", "Корея Южная");
-        } else params.put("types", "foreign-serial");
-        params.put("sort", "kinopoisk_rating");
+            params.put("countries", "Корея Южная,Китай,Япония,Таиланд,Тайвань");
+        } else {
+            params.put("types", "foreign-serial");
+        }
+        String kodikSort = "year".equals(sort) ? "year" : "popular".equals(sort) ? "updated_at" : "kinopoisk_rating";
+        params.put("sort", kodikSort);
         params.put("order", "desc");
         params.put("limit", "60");
-        return group(request("list", params).optJSONArray("results"));
+        return group(request("list", params, true).optJSONArray("results"));
     }
 
     public static List<Title> search(String query) throws Exception {
         Map<String, String> params = new LinkedHashMap<>();
-        params.put("title", query.trim());
+        params.put("title", query == null ? "" : query.trim());
         params.put("limit", "50");
-        return group(request("search", params).optJSONArray("results"));
+        return group(request("search", params, true).optJSONArray("results"));
     }
 
     public static List<Cut> fetchCuts(Title title) throws Exception {
+        if (title == null) return Collections.emptyList();
+        String cacheKey = title.stableKey();
+        synchronized (CUTS_CACHE) {
+            List<Cut> hit = CUTS_CACHE.get(cacheKey);
+            if (hit != null) return hit;
+        }
         Map<String, String> params = new LinkedHashMap<>();
         params.put("with_episodes_data", "true");
         params.put("limit", "100");
-        if (title.kpId != null && !title.kpId.trim().isEmpty()) params.put("kinopoisk_id", title.kpId);
-        else {
+        if (Title.isDigits(title.kpId)) {
+            params.put("kinopoisk_id", title.kpId.trim());
+        } else if (Title.hasValue(title.imdbId)) {
+            params.put("imdb_id", title.imdbId.trim());
+        } else {
             params.put("title", title.title);
             if (title.year > 0) params.put("year", String.valueOf(title.year));
         }
-        JSONArray rows = request("search", params).optJSONArray("results");
+        JSONArray rows = request("search", params, true).optJSONArray("results");
+        if ((rows == null || rows.length() == 0)) {
+            rows = request("search", params, false).optJSONArray("results");
+        }
         List<Cut> cuts = new ArrayList<>();
-        if (rows == null) return cuts;
-        for (int i = 0; i < rows.length(); i++) {
-            JSONObject item = rows.optJSONObject(i);
-            if (item == null || !ALLOWED_TYPES.contains(item.optString("type"))) continue;
-            Cut cut = toCut(item);
-            if (cut != null) cuts.add(cut);
+        if (rows != null) {
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject item = rows.optJSONObject(i);
+                if (item == null || !ALLOWED_TYPES.contains(clean(item, "type"))) continue;
+                Cut cut = toCut(item);
+                if (cut != null) cuts.add(cut);
+            }
         }
         cuts.sort((a, b) -> {
             if (a.type.equals(b.type)) return Integer.compare(a.id, b.id);
             return "voice".equals(a.type) ? -1 : 1;
         });
+        synchronized (CUTS_CACHE) {
+            if (!cuts.isEmpty()) CUTS_CACHE.put(cacheKey, cuts);
+        }
         return cuts;
     }
 
-    private static JSONObject request(String path, Map<String, String> params) throws Exception {
-        Exception last = null;
+    private static List<String> buildTokenCandidates() {
+        List<String> tokens = new ArrayList<>();
         for (int attempt = 0; attempt < ENCODED_TOKENS.length; attempt++) {
-            int index = (tokenIndex + attempt) % ENCODED_TOKENS.length;
-            LinkedHashMap<String, String> query = new LinkedHashMap<>();
-            query.put("token", decodeToken(ENCODED_TOKENS[index]));
-            query.put("with_material_data", "true");
-            query.put("not_blocked_for_me", "true");
-            query.putAll(params);
-            StringBuilder url = new StringBuilder(API).append('/').append(path).append('?');
-            boolean first = true;
-            for (Map.Entry<String, String> entry : query.entrySet()) {
-                if (!first) url.append('&');
-                first = false;
-                url.append(URLEncoder.encode(entry.getKey(), "UTF-8"))
-                        .append('=')
-                        .append(URLEncoder.encode(entry.getValue(), "UTF-8"));
-            }
+            int idx = (tokenIndex + attempt) % ENCODED_TOKENS.length;
             try {
-                JSONObject result = getJson(url.toString());
-                String error = result.optString("error", "");
-                if (error.toLowerCase(Locale.ROOT).contains("токен") || error.toLowerCase(Locale.ROOT).contains("token")) {
-                    tokenIndex = (index + 1) % ENCODED_TOKENS.length;
-                    last = new IllegalStateException(error);
-                    continue;
+                String decoded = decodeToken(ENCODED_TOKENS[idx]);
+                if (!decoded.isEmpty() && !tokens.contains(decoded)) tokens.add(decoded);
+            } catch (Exception ignored) { }
+        }
+        return tokens;
+    }
+
+    private static JSONObject request(String path, Map<String, String> params, boolean notBlocked) throws Exception {
+        List<String> tokens = buildTokenCandidates();
+        Exception last = null;
+        for (int i = 0; i < tokens.size(); i++) {
+            try {
+                JSONObject result = executeWithToken(path, params, tokens.get(i), notBlocked);
+                String error = clean(result, "error");
+                if (error.isEmpty()) {
+                    tokenIndex = (tokenIndex + i) % ENCODED_TOKENS.length;
+                    return result;
                 }
-                tokenIndex = index;
-                return result;
+                last = new IllegalStateException(error);
             } catch (Exception error) {
                 last = error;
-                String message = error.getMessage() == null ? "" : error.getMessage().toLowerCase(Locale.ROOT);
-                if (message.contains("token") || message.contains("токен")) {
-                    tokenIndex = (index + 1) % ENCODED_TOKENS.length;
-                    continue;
-                }
-                break;
+            }
+        }
+        // Dynamic fallback using Site 1's kodik-add.com public loader token
+        String dynamicToken = DirectApis.fetchKodikPublicToken();
+        if (dynamicToken != null && !tokens.contains(dynamicToken)) {
+            try {
+                JSONObject result = executeWithToken(path, params, dynamicToken, notBlocked);
+                if (clean(result, "error").isEmpty()) return result;
+            } catch (Exception error) {
+                last = error;
             }
         }
         if (last != null) throw last;
         return new JSONObject();
     }
 
+    private static JSONObject executeWithToken(String path, Map<String, String> params, String token, boolean notBlocked) throws Exception {
+        LinkedHashMap<String, String> query = new LinkedHashMap<>();
+        query.put("token", token);
+        query.put("with_material_data", "true");
+        if (notBlocked) query.put("not_blocked_for_me", "true");
+        query.putAll(params);
+        StringBuilder url = new StringBuilder(API).append('/').append(path).append('?');
+        boolean first = true;
+        for (Map.Entry<String, String> entry : query.entrySet()) {
+            if (!first) url.append('&');
+            first = false;
+            url.append(URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8.name()))
+                    .append('=')
+                    .append(URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8.name()));
+        }
+        return getJson(url.toString());
+    }
+
     private static JSONObject getJson(String rawUrl) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(rawUrl).openConnection();
-        connection.setConnectTimeout(12000);
-        connection.setReadTimeout(16000);
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(12000);
         connection.setRequestMethod("GET");
         connection.setRequestProperty("Accept", "application/json");
-        connection.setRequestProperty("User-Agent", "TSUYU-Android/1.0");
+        connection.setRequestProperty("User-Agent", DirectApis.DESKTOP_UA);
         try {
             int status = connection.getResponseCode();
             InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream();
@@ -153,7 +205,7 @@ public final class KodikApi {
                 body = output.toString(StandardCharsets.UTF_8.name());
             }
             JSONObject json = new JSONObject(body);
-            if (status < 200 || status >= 300) throw new IllegalStateException("HTTP " + status + ": " + json.optString("error", ""));
+            if (status < 200 || status >= 300) throw new IllegalStateException("HTTP " + status + ": " + clean(json, "error"));
             return json;
         } finally {
             connection.disconnect();
@@ -170,16 +222,26 @@ public final class KodikApi {
 
     private static String reverse(String value) { return new StringBuilder(value).reverse().toString(); }
 
+    private static String clean(JSONObject obj, String... keys) {
+        if (obj == null) return "";
+        for (String key : keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue;
+            String val = obj.optString(key, "").trim();
+            if (!val.isEmpty() && !"null".equalsIgnoreCase(val)) return val;
+        }
+        return "";
+    }
+
     private static List<Title> group(JSONArray items) {
         LinkedHashMap<String, Bundle> grouped = new LinkedHashMap<>();
         if (items == null) return new ArrayList<>();
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
-            if (item == null || item.optString("link", "").trim().isEmpty() || !ALLOWED_TYPES.contains(item.optString("type"))) continue;
-            String kp = item.optString("kinopoisk_id", "");
-            String imdb = item.optString("imdb_id", "");
-            String key = !kp.trim().isEmpty() ? "kp:" + kp : !imdb.trim().isEmpty() ? "imdb:" + imdb
-                    : "t:" + item.optString("title", "").trim().toLowerCase(Locale.ROOT) + "|" + item.optInt("year", 0);
+            if (item == null || clean(item, "link").isEmpty() || !ALLOWED_TYPES.contains(clean(item, "type"))) continue;
+            String kp = clean(item, "kinopoisk_id");
+            String imdb = clean(item, "imdb_id");
+            String key = Title.isDigits(kp) ? "kp:" + kp : !imdb.isEmpty() ? "imdb:" + imdb
+                    : "t:" + clean(item, "title").toLowerCase(Locale.ROOT) + "|" + item.optInt("year", 0);
             Bundle bundle = grouped.get(key);
             if (bundle == null) {
                 bundle = new Bundle(item);
@@ -199,21 +261,28 @@ public final class KodikApi {
         JSONObject material = item.optJSONObject("material_data");
         if (material == null) material = new JSONObject();
         Title title = new Title();
-        title.id = item.optString("id", key);
-        title.kpId = item.optString("kinopoisk_id", "");
-        title.title = first(material.optString("title", ""), item.optString("title", "Без названия"));
-        title.originalTitle = first(material.optString("title_en", ""), item.optString("title_orig", ""));
+        title.id = clean(item, "id");
+        if (title.id.isEmpty()) title.id = key;
+        title.kpId = clean(item, "kinopoisk_id");
+        title.imdbId = clean(item, "imdb_id");
+        title.title = first(clean(material, "title"), clean(item, "title"));
+        if (title.title.isEmpty()) title.title = "Без названия";
+        title.originalTitle = first(clean(material, "title_en"), clean(item, "title_orig"));
         title.year = material.optInt("year", item.optInt("year", 0));
-        title.category = categoryFor(item.optString("type"), material.optJSONArray("countries"));
-        title.quality = item.optString("quality", "");
-        title.description = first(material.optString("description", ""), material.optString("anime_description", ""));
-        title.poster = first(material.optString("poster_url", ""), material.optString("anime_poster_url", ""));
+        title.category = categoryFor(clean(item, "type"), material.optJSONArray("countries"));
+        title.quality = clean(item, "quality");
+        title.description = first(clean(material, "description"), clean(material, "anime_description"));
+        title.poster = absolute(first(clean(material, "poster_url"), clean(material, "anime_poster_url")));
         JSONArray shots = item.optJSONArray("screenshots");
-        title.backdrop = shots != null && shots.length() > 0 ? shots.optString(0) : title.poster;
-        title.iframeUrl = item.optString("link", "");
+        title.backdrop = shots != null && shots.length() > 0 && !shots.isNull(0)
+                ? absolute(shots.optString(0, "")) : title.poster;
+        if (title.backdrop.isEmpty()) title.backdrop = title.poster;
+        title.iframeUrl = absolute(clean(item, "link"));
         title.backend = "kodik";
         title.rating = material.optDouble("kinopoisk_rating", 0);
+        if (Double.isNaN(title.rating)) title.rating = 0;
         title.imdbRating = material.optDouble("imdb_rating", 0);
+        if (Double.isNaN(title.imdbRating)) title.imdbRating = 0;
         title.episodesTotal = item.optInt("episodes_count", 0);
         title.seasonsCount = item.optInt("last_season", 0);
         readStrings(material.optJSONArray("countries"), title.countries);
@@ -224,16 +293,19 @@ public final class KodikApi {
     }
 
     private static Cut toCut(JSONObject item) {
-        String base = item.optString("link", "");
-        if (base.trim().isEmpty()) return null;
+        String base = absolute(clean(item, "link"));
+        if (base.isEmpty()) return null;
         Cut cut = new Cut();
         JSONObject translation = item.optJSONObject("translation");
         cut.id = translation == null ? 0 : translation.optInt("id", 0);
-        cut.title = translation == null ? "Оригинал" : translation.optString("title", "Оригинал");
-        cut.type = translation == null ? "voice" : translation.optString("type", "voice");
-        cut.quality = item.optString("quality", "");
-        cut.url = absolute(base);
-        cut.serial = item.optString("type", "").contains("serial") || "multi-part-film".equals(item.optString("type"));
+        String trTitle = clean(translation, "title");
+        cut.title = trTitle.isEmpty() ? "Оригинал" : trTitle;
+        String trType = clean(translation, "type");
+        cut.type = trType.isEmpty() ? "voice" : trType;
+        cut.quality = clean(item, "quality");
+        cut.url = base;
+        String type = clean(item, "type");
+        cut.serial = type.contains("serial") || "multi-part-film".equals(type);
         cut.seasonsCount = item.optInt("last_season", 0);
         cut.episodesCount = item.optInt("episodes_count", 0);
         readSeasons(item.optJSONObject("seasons"), cut);
@@ -243,11 +315,11 @@ public final class KodikApi {
             for (int s = 1; s <= Math.min(seasonCount, 30); s++) {
                 Title.Season season = new Title.Season();
                 season.number = s;
-                for (int e = 1; e <= Math.min(episodeCount, 100); e++) {
+                for (int e = 1; e <= Math.min(episodeCount, 120); e++) {
                     Title.Episode episode = new Title.Episode();
                     episode.season = s;
                     episode.number = e;
-                    episode.url = cut.url + "?season=" + s + "&episode=" + e;
+                    episode.url = DirectApis.buildEmbedUrl(cut.url, "kodik", true, s, e);
                     season.episodes.add(episode);
                 }
                 cut.seasons.add(season);
@@ -258,7 +330,7 @@ public final class KodikApi {
 
     private static void readSeasons(JSONObject source, Title title) {
         if (source == null) return;
-        java.util.Iterator<String> seasonKeys = source.keys();
+        Iterator<String> seasonKeys = source.keys();
         while (seasonKeys.hasNext()) {
             String key = seasonKeys.next();
             JSONObject rawSeason = source.optJSONObject(key);
@@ -269,7 +341,7 @@ public final class KodikApi {
             if (episodes == null) {
                 JSONObject episodeMap = rawSeason.optJSONObject("episodes");
                 if (episodeMap != null) {
-                    java.util.Iterator<String> episodeKeys = episodeMap.keys();
+                    Iterator<String> episodeKeys = episodeMap.keys();
                     while (episodeKeys.hasNext()) {
                         String episodeKey = episodeKeys.next();
                         season.episodes.add(parseEpisode(episodeKey, episodeMap.opt(episodeKey), season.number, title.iframeUrl));
@@ -287,7 +359,7 @@ public final class KodikApi {
 
     private static void readSeasons(JSONObject source, Cut cut) {
         if (source == null) return;
-        java.util.Iterator<String> keys = source.keys();
+        Iterator<String> keys = source.keys();
         while (keys.hasNext()) {
             String seasonKey = keys.next();
             JSONObject rawSeason = source.optJSONObject(seasonKey);
@@ -296,7 +368,7 @@ public final class KodikApi {
             try { season.number = Integer.parseInt(seasonKey); } catch (NumberFormatException ignored) { season.number = 1; }
             JSONObject episodes = rawSeason.optJSONObject("episodes");
             if (episodes != null) {
-                java.util.Iterator<String> epKeys = episodes.keys();
+                Iterator<String> epKeys = episodes.keys();
                 while (epKeys.hasNext()) {
                     String epKey = epKeys.next();
                     season.episodes.add(parseEpisode(epKey, episodes.opt(epKey), season.number, cut.url));
@@ -320,27 +392,34 @@ public final class KodikApi {
         if (value instanceof String) episode.url = (String) value;
         else if (value instanceof JSONObject) {
             JSONObject data = (JSONObject) value;
-            episode.url = data.optString("link", "");
-            episode.title = data.optString("title", data.optString("name", ""));
+            episode.url = clean(data, "link");
+            episode.title = clean(data, "title", "name");
             JSONArray shots = data.optJSONArray("screenshots");
-            if (shots != null && shots.length() > 0) episode.still = shots.optString(0);
+            if (shots != null && shots.length() > 0 && !shots.isNull(0)) episode.still = absolute(shots.optString(0, ""));
         }
-        if (episode.url == null || episode.url.trim().isEmpty()) episode.url = baseUrl + "?season=" + seasonNumber + "&episode=" + episode.number;
-        else episode.url = absolute(episode.url);
+        if (episode.url == null || episode.url.trim().isEmpty()) {
+            episode.url = DirectApis.buildEmbedUrl(baseUrl, "kodik", true, seasonNumber, episode.number);
+        } else {
+            episode.url = absolute(episode.url);
+        }
         return episode;
     }
 
     private static void addVariant(Title title, JSONObject item) {
         JSONObject translation = item.optJSONObject("translation");
         int id = translation == null ? -1 : translation.optInt("id", -1);
-        for (Title.Variant existing : title.variants) if (existing.id == id) return;
+        for (Title.Variant existing : title.variants) if (existing.id == id && "kodik".equals(existing.source)) return;
         Title.Variant v = new Title.Variant();
         v.id = id;
-        v.title = translation == null ? "Оригинал" : translation.optString("title", "Оригинал");
-        v.type = translation == null ? "voice" : translation.optString("type", "voice");
-        v.quality = item.optString("quality", "");
-        v.url = absolute(item.optString("link", ""));
-        title.variants.add(v);
+        v.source = "kodik";
+        String trTitle = clean(translation, "title");
+        v.title = "Kodik · " + (trTitle.isEmpty() ? "Оригинал" : trTitle);
+        String trType = clean(translation, "type");
+        v.type = trType.isEmpty() ? "voice" : trType;
+        v.quality = clean(item, "quality");
+        v.url = absolute(clean(item, "link"));
+        v.regionHint = "global";
+        if (!v.url.isEmpty()) title.variants.add(v);
     }
 
     private static String categoryFor(String type, JSONArray countries) {
@@ -349,8 +428,8 @@ public final class KodikApi {
         if (low.contains("movie") || low.contains("multi-part")) return "film";
         if (countries != null) {
             for (int i = 0; i < countries.length(); i++) {
-                String country = countries.optString(i, "").toLowerCase(Locale.ROOT);
-                if (country.contains("кор") || country.contains("япон") || country.contains("кита") || country.contains("тайван") || country.contains("тайланд")) return "dorama";
+                String country = countries.isNull(i) ? "" : countries.optString(i, "").toLowerCase(Locale.ROOT);
+                if (country.contains("кор") || country.contains("япон") || country.contains("кита") || country.contains("тайван") || country.contains("таиланд")) return "dorama";
             }
         }
         return "series";
@@ -360,8 +439,8 @@ public final class KodikApi {
         JSONObject data = item.optJSONObject("material_data");
         if (data == null) return 0;
         int result = 0;
-        if (!data.optString("poster_url", "").trim().isEmpty() || !data.optString("anime_poster_url", "").trim().isEmpty()) result += 4;
-        if (!data.optString("description", "").trim().isEmpty()) result += 3;
+        if (!clean(data, "poster_url", "anime_poster_url").isEmpty()) result += 4;
+        if (!clean(data, "description").isEmpty()) result += 3;
         JSONArray shots = item.optJSONArray("screenshots");
         if (shots != null && shots.length() > 0) result += 2;
         if (data.optDouble("kinopoisk_rating", 0) > 0) result++;
@@ -371,19 +450,23 @@ public final class KodikApi {
     private static void readStrings(JSONArray array, List<String> into) {
         if (array == null) return;
         for (int i = 0; i < array.length(); i++) {
+            if (array.isNull(i)) continue;
             String value = array.optString(i, "").trim();
-            if (!value.isEmpty() && !into.contains(value)) into.add(value);
+            if (!value.isEmpty() && !"null".equalsIgnoreCase(value) && !into.contains(value)) into.add(value);
         }
     }
 
     private static String absolute(String value) {
-        if (value == null || value.trim().isEmpty()) return "";
-        if (value.startsWith("//")) return "https:" + value;
-        return value;
+        if (value == null) return "";
+        String t = value.trim();
+        if (t.isEmpty() || "null".equalsIgnoreCase(t)) return "";
+        if (t.startsWith("//")) return "https:" + t;
+        return t;
     }
 
     private static String first(String a, String b) {
-        return a != null && !a.trim().isEmpty() ? a : b == null ? "" : b;
+        return a != null && !a.trim().isEmpty() && !"null".equalsIgnoreCase(a.trim()) ? a.trim()
+                : b == null || "null".equalsIgnoreCase(b.trim()) ? "" : b.trim();
     }
 
     private static final class Bundle {

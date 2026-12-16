@@ -79,6 +79,13 @@
     document.addEventListener('encrypted', function () { if (window.TsuyuBridge) window.TsuyuBridge.onUnsupported('drm'); }, true);
     document.addEventListener('webkitneedkey', function () { if (window.TsuyuBridge) window.TsuyuBridge.onUnsupported('drm'); }, true);
   } catch (_) { }
-  try { new MutationObserver(function () { scan(document); }).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'type']}); } catch (_) { }
+  try {
+    var scanTimer = 0;
+    var scheduleScan = function () {
+      if (scanTimer) return;
+      scanTimer = setTimeout(function () { scanTimer = 0; scan(document); }, 350);
+    };
+    new MutationObserver(scheduleScan).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'type']});
+  } catch (_) { }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { scan(document); }); else scan(document);
 })();

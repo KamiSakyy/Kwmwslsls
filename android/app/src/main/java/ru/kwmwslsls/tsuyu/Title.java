@@ -1,17 +1,32 @@
 package ru.kwmwslsls.tsuyu;
 
+import android.content.Intent;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 
 /** Small JSON-friendly model shared by the site's API, catalogue and player screens. */
 public final class Title {
+    private static final int MAX_COMPACT_EPISODES = 40;
+    private static final int HANDOFF_CAPACITY = 24;
+    private static final Map<String, Title> HANDOFF = new LinkedHashMap<String, Title>(32, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Title> eldest) {
+            return size() > HANDOFF_CAPACITY;
+        }
+    };
+
     public String id = "";
     public String kpId = "";
+    public String imdbId = "";
+    public int collapsId;
     public String title = "Без названия";
     public String originalTitle = "";
     public String category = "series";
@@ -37,17 +52,57 @@ public final class Title {
     public final List<Season> seasons = new ArrayList<>();
     public final List<Variant> variants = new ArrayList<>();
 
+    public static void putExtra(Intent intent, String key, Title title) {
+        if (intent == null || key == null) return;
+        if (title == null) {
+            intent.putExtra(key, "{}");
+            return;
+        }
+        String token = UUID.randomUUID().toString();
+        synchronized (HANDOFF) {
+            HANDOFF.put(token, title);
+        }
+        intent.putExtra(key + "_ref", token);
+        intent.putExtra(key, title.toCompactJson().toString());
+    }
+
+    public static Title fromIntent(Intent intent, String key) {
+        if (intent == null || key == null) return new Title();
+        String token = intent.getStringExtra(key + "_ref");
+        if (token != null && !token.isEmpty()) {
+            synchronized (HANDOFF) {
+                Title cached = HANDOFF.get(token);
+                if (cached != null) return cached;
+            }
+        }
+        String encoded = intent.getStringExtra(key);
+        if (encoded == null || encoded.trim().isEmpty()) return new Title();
+        try {
+            return fromJson(new JSONObject(encoded));
+        } catch (Exception ignored) {
+            return new Title();
+        }
+    }
+
     public boolean isSeries() {
-        return "series".equalsIgnoreCase(category) || "dorama".equalsIgnoreCase(category)
-                || "serial".equalsIgnoreCase(category)
-                || ("anime".equalsIgnoreCase(category)
-                && (episodesTotal > 0 || seasonsCount > 0 || !seasons.isEmpty()));
+        String c = category == null ? "" : category.toLowerCase(Locale.ROOT);
+        return "series".equals(c) || "dorama".equals(c) || "serial".equals(c)
+                || c.contains("series") || c.contains("tv")
+                || ("anime".equals(c) && (episodesTotal > 0 || seasonsCount > 0 || !seasons.isEmpty()));
+    }
+
+    public int totalLoadedEpisodes() {
+        int sum = 0;
+        for (Season s : seasons) sum += s.episodes.size();
+        return sum;
     }
 
     public String stableKey() {
-        if (kpId != null && !kpId.trim().isEmpty()) return "kp:" + kpId;
-        if (id != null && !id.trim().isEmpty()) return backend + ":" + id;
-        return (title == null ? "title" : title.trim().toLowerCase()) + ":" + year;
+        if (hasValue(kpId) && isDigits(kpId)) return "kp:" + kpId.trim();
+        if (collapsId > 0) return "collaps:" + collapsId;
+        if (hasValue(imdbId)) return "imdb:" + imdbId.trim();
+        if (hasValue(id)) return backend + ":" + id.trim();
+        return (title == null ? "title" : title.trim().toLowerCase(Locale.ROOT)) + ":" + year;
     }
 
     public String displayCategory() {
@@ -60,7 +115,7 @@ public final class Title {
     public String metadataLine() {
         List<String> parts = new ArrayList<>();
         if (year > 0) parts.add(String.valueOf(year));
-        if (rating > 0) parts.add(String.format(java.util.Locale.US, "★ %.1f", rating));
+        if (rating > 0) parts.add(String.format(Locale.US, "★ %.1f", rating));
         if (seasonsCount > 0) parts.add(seasonsCount + (seasonsCount == 1 ? " сезон" : " сез."));
         else if (episodesTotal > 0) parts.add(episodesTotal + " сер.");
         if (!countries.isEmpty()) parts.add(countries.get(0));
@@ -72,11 +127,21 @@ public final class Title {
         return joined.toString();
     }
 
+    public JSONObject toCompactJson() {
+        return toJson(totalLoadedEpisodes() <= MAX_COMPACT_EPISODES, variants.size() <= 12);
+    }
+
     public JSONObject toJson() {
+        return toJson(true, true);
+    }
+
+    private JSONObject toJson(boolean includeSeasons, boolean includeVariants) {
         JSONObject out = new JSONObject();
         try {
             out.put("id", safe(id));
             out.put("kpId", safe(kpId));
+            out.put("imdbId", safe(imdbId));
+            out.put("collapsId", collapsId);
             out.put("title", safe(title));
             out.put("origTitle", safe(originalTitle));
             out.put("category", safe(category));
@@ -100,10 +165,14 @@ public final class Title {
             out.put("voices", new JSONArray(voices));
             out.put("subtitles", new JSONArray(subtitles));
             JSONArray seasonArray = new JSONArray();
-            for (Season season : seasons) seasonArray.put(season.toJson());
+            if (includeSeasons) {
+                for (Season season : seasons) seasonArray.put(season.toJson());
+            }
             out.put("seasons", seasonArray);
             JSONArray variantArray = new JSONArray();
-            for (Variant variant : variants) variantArray.put(variant.toJson());
+            if (includeVariants) {
+                for (Variant variant : variants) variantArray.put(variant.toJson());
+            }
             out.put("variants", variantArray);
         } catch (JSONException ignored) {
         }
@@ -113,24 +182,29 @@ public final class Title {
     public static Title fromJson(JSONObject in) {
         Title t = new Title();
         if (in == null) return t;
-        t.id = in.optString("id", "");
-        t.kpId = in.optString("kpId", "");
-        t.title = in.optString("title", "Без названия");
-        t.originalTitle = in.optString("origTitle", in.optString("originalTitle", ""));
-        t.backend = in.optString("backend", "kodik");
-        t.category = normalizeCategory(in.optString("category", in.optString("type", "series")));
+        t.id = clean(in, "id", "collapsId", "collaps_id");
+        t.kpId = clean(in, "kpId", "kinopoiskId", "kinopoisk_id", "kp_id");
+        t.imdbId = clean(in, "imdbId", "imdb_id");
+        t.collapsId = in.optInt("collapsId", in.optInt("collaps_id", 0));
+        t.title = clean(in, "title", "titleRu", "title_ru", "name", "title_orig");
+        if (t.title.isEmpty()) t.title = "Без названия";
+        t.originalTitle = clean(in, "origTitle", "originalTitle", "original_title", "titleOrig", "title_orig", "name_eng");
+        t.backend = clean(in, "backend");
+        if (t.backend.isEmpty()) t.backend = "kodik";
+        t.category = normalizeCategory(clean(in, "category", "type", "mediaType", "media_type"));
         if ("kodik".equals(t.backend) && !"dorama".equals(t.category)) {
-            String type = in.optString("type", "").toLowerCase();
+            String type = clean(in, "type").toLowerCase(Locale.ROOT);
             if (type.contains("anime")) t.category = "anime";
             else if (type.contains("movie") || type.contains("film")) t.category = "film";
             else if (type.contains("serial")) t.category = "series";
         }
-        t.quality = in.optString("quality", "");
-        t.age = in.optString("age", "");
-        t.description = in.optString("description", in.optString("synopsis", ""));
-        t.poster = in.optString("poster", in.optString("posterUrl", ""));
-        t.backdrop = in.optString("backdrop", in.optString("coverUrl", t.poster));
-        t.iframeUrl = in.optString("iframeUrl", in.optString("iframe_url", ""));
+        t.quality = clean(in, "quality");
+        t.age = clean(in, "age", "ageRating", "age_rating");
+        t.description = clean(in, "description", "synopsis");
+        t.poster = clean(in, "poster", "posterUrl", "poster_url");
+        t.backdrop = clean(in, "backdrop", "backdropUrl", "backdrop_url", "coverUrl", "cover_url");
+        if (t.backdrop.isEmpty()) t.backdrop = t.poster;
+        t.iframeUrl = clean(in, "iframeUrl", "iframe_url");
         t.year = in.optInt("year", 0);
         t.seasonsCount = in.optInt("seasonsCount", in.optInt("seasons_count", 0));
         t.episodesTotal = in.optInt("episodesTotal", in.optInt("episodes_total", 0));
@@ -162,24 +236,69 @@ public final class Title {
                 if (v != null) t.variants.add(Variant.fromJson(v));
             }
         }
+        if (t.collapsId <= 0) t.collapsId = inferCollapsId(t.iframeUrl, t.id, t.backend);
         if (t.backdrop.trim().isEmpty()) t.backdrop = t.poster;
         if (t.seasonsCount == 0) t.seasonsCount = t.seasons.size();
         return t;
     }
 
+    public static int inferCollapsId(String iframeUrl, String id, String backend) {
+        if (iframeUrl != null && iframeUrl.contains("/embed/movie/")) {
+            int idx = iframeUrl.indexOf("/embed/movie/") + "/embed/movie/".length();
+            int end = idx;
+            while (end < iframeUrl.length() && Character.isDigit(iframeUrl.charAt(end))) end++;
+            if (end > idx) {
+                try { return Integer.parseInt(iframeUrl.substring(idx, end)); } catch (NumberFormatException ignored) { }
+            }
+        }
+        if (("demo".equals(backend) || "collaps".equals(backend)) && isDigits(id)) {
+            try { return Integer.parseInt(id.trim()); } catch (NumberFormatException ignored) { }
+        }
+        return 0;
+    }
+
+    public static boolean hasValue(String value) {
+        if (value == null) return false;
+        String t = value.trim();
+        return !t.isEmpty() && !"null".equalsIgnoreCase(t) && !"undefined".equalsIgnoreCase(t);
+    }
+
+    public static boolean isDigits(String value) {
+        if (!hasValue(value)) return false;
+        String t = value.trim();
+        for (int i = 0; i < t.length(); i++) if (!Character.isDigit(t.charAt(i))) return false;
+        return true;
+    }
+
+    private static String clean(JSONObject object, String... keys) {
+        if (object == null) return "";
+        for (String key : keys) {
+            if (!object.has(key) || object.isNull(key)) continue;
+            String val = object.optString(key, "").trim();
+            if (!val.isEmpty() && !"null".equalsIgnoreCase(val)) return val;
+        }
+        return "";
+    }
+
     private static double number(JSONObject object, String... keys) {
         for (String key : keys) {
+            if (!object.has(key) || object.isNull(key)) continue;
             Object value = object.opt(key);
-            if (value instanceof Number) return ((Number) value).doubleValue();
-            if (value != null) {
-                try { return Double.parseDouble(String.valueOf(value)); } catch (NumberFormatException ignored) { }
+            if (value instanceof Number) {
+                double d = ((Number) value).doubleValue();
+                if (!Double.isNaN(d) && !Double.isInfinite(d)) return d;
+            } else if (value != null) {
+                try {
+                    double d = Double.parseDouble(String.valueOf(value).trim());
+                    if (!Double.isNaN(d) && !Double.isInfinite(d)) return d;
+                } catch (NumberFormatException ignored) { }
             }
         }
         return 0;
     }
 
     private static String normalizeCategory(String value) {
-        String v = value == null ? "series" : value.toLowerCase(java.util.Locale.ROOT);
+        String v = value == null || value.isEmpty() ? "series" : value.toLowerCase(Locale.ROOT);
         if (v.contains("dorama") || v.contains("дорам")) return "dorama";
         if (v.contains("anime") || v.contains("аниме")) return "anime";
         if (v.contains("movie") || v.contains("film") || v.contains("фильм") || v.contains("мультфильм")) return "film";
@@ -189,12 +308,13 @@ public final class Title {
     private static void readStrings(JSONArray array, List<String> target) {
         if (array == null) return;
         for (int i = 0; i < array.length(); i++) {
+            if (array.isNull(i)) continue;
             String item = array.optString(i, "").trim();
-            if (!item.isEmpty() && !target.contains(item)) target.add(item);
+            if (!item.isEmpty() && !"null".equalsIgnoreCase(item) && !target.contains(item)) target.add(item);
         }
     }
 
-    private static String safe(String value) { return value == null ? "" : value; }
+    private static String safe(String value) { return hasValue(value) ? value.trim() : ""; }
 
     public static final class Season {
         public int number;
@@ -216,7 +336,7 @@ public final class Title {
         public static Season fromJson(JSONObject in) {
             Season s = new Season();
             s.number = in.optInt("season", in.optInt("num", 1));
-            s.title = in.optString("name", in.optString("title", ""));
+            s.title = clean(in, "name", "title");
             JSONArray array = in.optJSONArray("episodes");
             if (array != null) {
                 for (int i = 0; i < array.length(); i++) {
@@ -255,28 +375,32 @@ public final class Title {
             Episode e = new Episode();
             e.number = in.optInt("episode", in.optInt("num", 1));
             e.season = in.optInt("season", 1);
-            e.title = in.optString("name", in.optString("title", ""));
-            e.url = in.optString("iframeUrl", in.optString("iframe_url", in.optString("link", "")));
-            e.still = in.optString("shot", in.optString("stillUrl", in.optString("still_url", "")));
+            e.title = clean(in, "name", "title");
+            e.url = clean(in, "iframeUrl", "iframe_url", "link");
+            e.still = clean(in, "shot", "stillUrl", "still_url");
             return e;
         }
     }
 
     public static final class Variant {
         public int id;
+        public String source = "";
         public String title = "";
         public String type = "voice";
         public String quality = "";
         public String url = "";
+        public String regionHint = "";
 
         public JSONObject toJson() {
             JSONObject out = new JSONObject();
             try {
                 out.put("id", id);
+                out.put("source", safe(source));
                 out.put("title", safe(title));
                 out.put("type", safe(type));
                 out.put("quality", safe(quality));
                 out.put("link", safe(url));
+                out.put("regionHint", safe(regionHint));
             } catch (JSONException ignored) { }
             return out;
         }
@@ -284,10 +408,14 @@ public final class Title {
         public static Variant fromJson(JSONObject in) {
             Variant v = new Variant();
             v.id = in.optInt("id", 0);
-            v.title = in.optString("title", in.optString("name", "Оригинал"));
-            v.type = in.optString("type", "voice");
-            v.quality = in.optString("quality", "");
-            v.url = in.optString("link", in.optString("url", in.optString("iframeUrl", "")));
+            v.source = clean(in, "source");
+            v.title = clean(in, "title", "name");
+            if (v.title.isEmpty()) v.title = "Оригинал";
+            v.type = clean(in, "type");
+            if (v.type.isEmpty()) v.type = "voice";
+            v.quality = clean(in, "quality");
+            v.url = clean(in, "link", "url", "iframeUrl", "iframe_url");
+            v.regionHint = clean(in, "regionHint");
             return v;
         }
     }

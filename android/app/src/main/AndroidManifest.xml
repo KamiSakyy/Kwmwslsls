@@ -8,6 +8,7 @@
 
     <application
         android:allowBackup="true"
+        android:hardwareAccelerated="true"
         android:icon="@drawable/ic_app_logo"
         android:label="TSUYU"
         android:supportsRtl="true"
@@ -15,8 +16,9 @@
         android:usesCleartextTraffic="false">
         <activity
             android:name=".PlayerActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
             android:exported="false"
+            android:hardwareAccelerated="true"
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true" />
         <activity

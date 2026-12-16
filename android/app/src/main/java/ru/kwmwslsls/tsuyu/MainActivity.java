@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 public final class MainActivity extends AppCompatActivity {
     public static final String EXTRA_START_TAB = "start_tab";
@@ -58,9 +59,10 @@ public final class MainActivity extends AppCompatActivity {
     public static final int TAB_DOWNLOADS = 4;
     public static final int TAB_PROFILE = 5;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newFixedThreadPool(2);
+    private final ExecutorService io = Executors.newFixedThreadPool(4);
     private final List<Title> local = new ArrayList<>();
     private List<Title> catalog = new ArrayList<>();
+    private List<Title> searchResults;
     private LinearLayout bottomNav;
     private FrameLayout screenContainer;
     private ImageButton searchButton;
@@ -91,12 +93,14 @@ public final class MainActivity extends AppCompatActivity {
     private final DownloadManager.Listener downloadListener = new DownloadManager.Listener() {
         @Override public void onDownloadChanged(DownloadManager manager, Download download, Exception finalException) {
             main.post(() -> {
+                if (!alive()) return;
                 downloadItems.put(download.request.id, download);
                 if (selectedTab == TAB_DOWNLOADS) updateDownloads();
             });
         }
         @Override public void onDownloadRemoved(DownloadManager manager, Download download) {
             main.post(() -> {
+                if (!alive()) return;
                 downloadItems.remove(download.request.id);
                 if (selectedTab == TAB_DOWNLOADS) updateDownloads();
             });
@@ -144,7 +148,7 @@ public final class MainActivity extends AppCompatActivity {
 
     private void refreshRemoteLibrary() {
         if (UserStore.apiBase(this).isEmpty()) return;
-        io.execute(() -> {
+        runIo(() -> {
             List<Title> favorites = new ArrayList<>();
             List<SiteApiClient.HistoryEntry> history = new ArrayList<>();
             try { favorites = SiteApiClient.favorites(this); } catch (Exception ignored) { }
@@ -152,7 +156,7 @@ public final class MainActivity extends AppCompatActivity {
             List<Title> remoteFavorites = favorites;
             List<SiteApiClient.HistoryEntry> remoteHistory = history;
             main.post(() -> {
-                if (isFinishing()) return;
+                if (!alive()) return;
                 UserStore.mergeFavorites(this, remoteFavorites);
                 for (SiteApiClient.HistoryEntry entry : remoteHistory) {
                     UserStore.mergeHistoryEntry(this, entry.title, entry.season, entry.episode,
@@ -171,6 +175,13 @@ public final class MainActivity extends AppCompatActivity {
         main.removeCallbacksAndMessages(null);
         io.shutdownNow();
         super.onDestroy();
+    }
+
+    private boolean alive() { return !isFinishing() && !isDestroyed(); }
+
+    private void runIo(Runnable task) {
+        if (io.isShutdown() || isDestroyed()) return;
+        try { io.execute(task); } catch (RejectedExecutionException ignored) { }
     }
 
     @Override
@@ -244,26 +255,29 @@ public final class MainActivity extends AppCompatActivity {
     private void refreshCatalogue(String category, boolean showMessage) {
         long generation = ++catalogueGeneration;
         catalogLoading = true;
-        io.execute(() -> {
-            List<Title> remote = new ArrayList<>();
-            try {
-                String base = UserStore.apiBase(this);
-                if (!base.trim().isEmpty()) remote = SiteApiClient.catalog(this, category, null, catalogSort, genreFilter);
-                if (remote.isEmpty()) {
-                    if ("all".equals(category)) remote = KodikApi.latestDramas();
-                    else remote = KodikApi.category(category);
-                }
-            } catch (Exception ignored) {
+        final String sort = catalogSort;
+        final String genre = genreFilter;
+        runIo(() -> {
+            List<Title> siteRemote = Collections.emptyList();
+            String base = UserStore.apiBase(this).trim();
+            if (!base.isEmpty()) {
+                try { siteRemote = SiteApiClient.catalog(this, category, null, sort, genre); }
+                catch (Exception ignored) { }
             }
-            boolean receivedRemote = !remote.isEmpty();
-            List<Title> merged = merge(remote, local);
+            List<Title> directRemote = Collections.emptyList();
+            try { directRemote = DirectApis.fetchCatalog(category, sort); }
+            catch (Exception ignored) { }
+            boolean receivedRemote = !siteRemote.isEmpty() || !directRemote.isEmpty();
+            List<Title> merged = DirectApis.mergeTitles(siteRemote, directRemote, local);
             main.post(() -> {
-                if (isFinishing() || generation != catalogueGeneration) return;
+                if (!alive() || generation != catalogueGeneration) return;
                 catalogLoading = false;
                 if (!merged.isEmpty()) catalog = merged;
                 if (selectedTab == TAB_HOME) renderHome();
                 else if (selectedTab == TAB_CATALOG && catalogGrid != null) populateCatalog(catalogSearchQuery);
-                if (showMessage) Ui.toast(this, receivedRemote ? "Каталог обновлён" : "Оставили локальный каталог");
+                if (showMessage) Ui.toast(this, receivedRemote
+                        ? "Каталог обновлён · " + catalog.size() + " тайтлов"
+                        : "Нет ответа от API · показан локальный каталог");
             });
         });
     }
@@ -273,24 +287,29 @@ public final class MainActivity extends AppCompatActivity {
         catalogSearchQuery = query;
         catalogLoading = true;
         if (selectedTab == TAB_CATALOG) populateCatalog(query);
-        io.execute(() -> {
-            List<Title> result = new ArrayList<>();
-            try {
-                if (!UserStore.apiBase(this).trim().isEmpty()) result = SiteApiClient.catalog(this, category, query, catalogSort, genreFilter);
-                if (result.isEmpty()) result = KodikApi.search(query);
-            } catch (Exception ignored) {
+        final String sort = catalogSort;
+        final String genre = genreFilter;
+        runIo(() -> {
+            List<Title> siteResult = Collections.emptyList();
+            if (!UserStore.apiBase(this).trim().isEmpty()) {
+                try { siteResult = SiteApiClient.catalog(this, category, query, sort, genre); }
+                catch (Exception ignored) { }
             }
+            List<Title> directResult = Collections.emptyList();
+            try { directResult = DirectApis.searchAll(query); }
+            catch (Exception ignored) { }
             List<Title> localMatches = new ArrayList<>();
             String q = query.toLowerCase(Locale.ROOT);
             for (Title item : local) {
                 if (item.title.toLowerCase(Locale.ROOT).contains(q)
                         || item.originalTitle.toLowerCase(Locale.ROOT).contains(q)) localMatches.add(item);
             }
-            List<Title> merged = merge(result, localMatches);
+            List<Title> merged = DirectApis.mergeTitles(siteResult, directResult, localMatches);
             main.post(() -> {
-                if (isFinishing() || generation != searchGeneration || selectedTab != TAB_CATALOG) return;
+                if (!alive() || generation != searchGeneration || selectedTab != TAB_CATALOG) return;
                 catalogLoading = false;
-                catalog = merge(merged, local);
+                searchResults = merged;
+                catalog = DirectApis.mergeTitles(catalog, merged, local);
                 if (catalogGrid != null) populateCatalog(query);
             });
         });
@@ -304,7 +323,9 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private String normalizedKey(Title title) {
-        if (title.kpId != null && !title.kpId.trim().isEmpty()) return "kp:" + title.kpId;
+        if (Title.isDigits(title.kpId)) return "kp:" + title.kpId.trim();
+        if (Title.hasValue(title.imdbId)) return "imdb:" + title.imdbId.trim();
+        if (title.collapsId > 0) return "col:" + title.collapsId;
         return title.title.trim().toLowerCase(Locale.ROOT) + "|" + title.year;
     }
 
@@ -315,27 +336,33 @@ public final class MainActivity extends AppCompatActivity {
         GridLayout feed = scroll.findViewById(R.id.home_feed);
         TextView status = scroll.findViewById(R.id.home_status);
         scroll.findViewById(R.id.home_refresh).setOnClickListener(v -> { Ui.tap(v); Ui.pop(v); refreshCatalogue("all", true); });
-        String[][] homeFilters = {{"all", "Для вас"}, {"ongoing", "Онгоинги"}, {"film", "Фильмы"}, {"top", "Топ-100"}};
+        String[][] homeFilters = {{"all", "Для вас"}, {"dorama", "Дорамы"}, {"series", "Сериалы"}, {"film", "Фильмы"}, {"anime", "Аниме"}, {"top", "Топ"}};
         for (String[] filter : homeFilters) {
             TextView chip = Ui.chip(this, filter[1], homeFeedFilter.equals(filter[0]));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.rightMargin = Ui.dp(this, 8);
-            chip.setOnClickListener(v -> { Ui.tap(v); homeFeedFilter = filter[0]; renderHome(); });
+            chip.setOnClickListener(v -> {
+                Ui.tap(v);
+                homeFeedFilter = filter[0];
+                renderHome();
+                if ("dorama".equals(filter[0]) || "anime".equals(filter[0]) || "film".equals(filter[0]) || "series".equals(filter[0])) {
+                    if (filterTitles(catalog, filter[0]).size() < 12) refreshCatalogue(filter[0], false);
+                }
+            });
             filters.addView(chip, lp);
         }
         List<Title> visible = sortForHome(catalog);
-        if ("ongoing".equals(homeFeedFilter)) {
-            List<Title> ongoing = new ArrayList<>();
-            for (Title item : visible) if (item.isSeries() && item.episodesTotal > 0) ongoing.add(item);
-            visible = ongoing;
-        } else if ("film".equals(homeFeedFilter)) visible = filterTitles(visible, "film");
+        if ("dorama".equals(homeFeedFilter) || "series".equals(homeFeedFilter)
+                || "film".equals(homeFeedFilter) || "anime".equals(homeFeedFilter)) {
+            visible = filterTitles(visible, homeFeedFilter);
+        }
         if ("top".equals(homeFeedFilter)) visible.sort((a, b) -> Double.compare(b.rating, a.rating));
         List<Title> history = UserStore.history(this);
         if ("all".equals(homeFeedFilter) && !history.isEmpty()) addSection(sections, "Продолжить просмотр", "История", history, true);
         int columns = Ui.gridColumns(this, getResources().getDisplayMetrics().widthPixels - Ui.dimen(this, R.dimen.screen_padding) * 2,
                 1, getResources().getInteger(R.integer.feed_max_columns), R.dimen.feed_min_width);
         feed.setColumnCount(columns);
-        int count = Math.min(16, visible.size());
+        int count = Math.min(36, visible.size());
         for (int i = 0; i < count; i++) {
             View card = createFeedCard(visible.get(i));
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
@@ -564,14 +591,16 @@ public final class MainActivity extends AppCompatActivity {
                 catalogSearchQuery = query;
                 if (query.length() < 2) {
                     searchGeneration++;
+                    searchResults = null;
                     catalogLoading = false;
                     populateCatalog(query);
                     return;
                 }
+                searchResults = null;
                 catalogLoading = true;
                 populateCatalog(query);
                 pendingSearch = () -> searchRemote(query, categoryFilter);
-                main.postDelayed(pendingSearch, 520);
+                main.postDelayed(pendingSearch, 450);
             }
             @Override public void afterTextChanged(Editable s) { }
         });
@@ -593,16 +622,27 @@ public final class MainActivity extends AppCompatActivity {
 
     private void populateCatalog(String query) {
         if (catalogGrid == null || catalogEmpty == null || catalogStatus == null || catalogAdapter == null) return;
-        List<Title> filtered = filterAndSearch(catalog, categoryFilter, query);
-        catalogStatus.setText(catalogLoading ? getString(R.string.catalog_loading) : resultLabel(query));
+        String q = query == null ? "" : query.trim();
+        List<Title> filtered;
+        if (!q.isEmpty() && searchResults != null) {
+            filtered = new ArrayList<>();
+            for (Title item : searchResults) {
+                if (categoryMatches(item, categoryFilter)) filtered.add(item);
+            }
+        } else {
+            filtered = filterAndSearch(catalog, categoryFilter, q);
+        }
+        catalogStatus.setText(catalogLoading ? getString(R.string.catalog_loading) : resultLabel(q, filtered.size()));
         if (catalogLoadingView != null) catalogLoadingView.setVisibility(catalogLoading ? View.VISIBLE : View.GONE);
         catalogAdapter.submitList(new ArrayList<>(filtered));
         catalogEmpty.setVisibility(filtered.isEmpty() && !catalogLoading ? View.VISIBLE : View.GONE);
     }
 
-    private String resultLabel(String query) {
-        if (query != null && !query.trim().isEmpty()) return "Найдено в локальном каталоге и источниках";
-        return "Подборка · " + countFiltered(catalog, categoryFilter) + " тайтлов";
+    private String resultLabel(String query, int count) {
+        if (query != null && !query.trim().isEmpty()) {
+            return "Найдено по 3 источникам (Kinobox · Collaps · Kodik): " + count;
+        }
+        return "Подборка · " + count + " тайтлов";
     }
 
     private int countFiltered(List<Title> list, String category) {
@@ -760,7 +800,7 @@ public final class MainActivity extends AppCompatActivity {
     private void toggleClipLike(Title title, TextView likeButton) {
         if (!UserStore.apiBase(this).isEmpty() && "siteA".equals(title.backend)) {
             likeButton.setEnabled(false);
-            io.execute(() -> {
+            runIo(() -> {
                 JSONObject result = null;
                 try { result = SiteApiClient.toggleLike(this, title); } catch (Exception ignored) { }
                 JSONObject response = result;
@@ -790,7 +830,7 @@ public final class MainActivity extends AppCompatActivity {
 
     private void syncFavorite(Title title, boolean nowFavorite) {
         if (UserStore.apiBase(this).isEmpty()) return;
-        io.execute(() -> {
+        runIo(() -> {
             Boolean serverState = null;
             try { serverState = SiteApiClient.toggleFavorite(this, title, !nowFavorite); }
             catch (Exception ignored) { }
@@ -841,7 +881,7 @@ public final class MainActivity extends AppCompatActivity {
         downloadsList.setItemAnimator(new DefaultItemAnimator());
         if (!downloadListenerRegistered) {
             downloadListenerRegistered = true;
-            io.execute(() -> {
+            runIo(() -> {
                 try {
                     DownloadManager manager = DownloadCenter.manager(getApplicationContext());
                     List<Download> initial = DownloadCenter.all(getApplicationContext());
@@ -907,30 +947,35 @@ public final class MainActivity extends AppCompatActivity {
         List<Title> saved = UserStore.favorites(this);
         if (!saved.isEmpty()) addSection(body, "Смотреть позже", "Все", saved, false);
 
-        body.addView(Ui.sectionTitle(this, "Аккаунт и данные"));
-        addSettingsRow(body, "Аккаунт", UserStore.apiUsername(this).isEmpty()
-                ? "Войти или создать аккаунт сайта" : "@" + UserStore.apiUsername(this) + " · управление входом", this::showAuthOptions);
-        addSettingsRow(body, "Подключить сайт", UserStore.apiBase(this).trim().isEmpty()
-                ? "Настроить API-каталог" : UserStore.apiBase(this), this::showApiSettings);
-        addSettingsRow(body, "Источники видео", "Проверить состояние API и плееров", this::showSourceHealth);
-        addSettingsRow(body, "Обновить каталог", "Синхронизировать каталог, избранное и историю", () -> {
+        body.addView(Ui.sectionTitle(this, "Источники и плеер"));
+        addSettingsRow(body, "Балансер по умолчанию",
+                DirectApis.balancerLabel(UserStore.preferredBalancer(this)) + " · выбор основного плеера",
+                this::showBalancerPicker);
+        addSettingsRow(body, "Источники видео", "Проверить Collaps, Kinobox, Alloha, Kodik, TVMaze", this::showSourceHealth);
+        addSettingsRow(body, "Обновить каталог", "Загрузить свежие тайтлы из Collaps и Kodik", () -> {
             refreshCatalogue("all", true);
             refreshRemoteLibrary();
         });
         addSettingsRow(body, "Загрузки", "Офлайн-видео на устройстве", () -> setTab(TAB_DOWNLOADS));
+
+        body.addView(Ui.sectionTitle(this, "Аккаунт и свой сервер (опционально)"));
+        addSettingsRow(body, "Аккаунт", UserStore.apiUsername(this).isEmpty()
+                ? "Войти или создать аккаунт на своём сайте" : "@" + UserStore.apiUsername(this) + " · управление входом", this::showAuthOptions);
+        addSettingsRow(body, "Подключить сайт", UserStore.apiBase(this).trim().isEmpty()
+                ? "Необязательно · все 3 API уже встроены" : UserStore.apiBase(this), this::showApiSettings);
         addSettingsRow(body, "Очистить историю", "Удалить отметки просмотра", () -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Очистить историю просмотра?")
                 .setMessage("Избранное и загрузки останутся на устройстве.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Очистить", (dialog, which) -> {
                     UserStore.clearHistory(this);
-                    if (!UserStore.apiBase(this).isEmpty()) io.execute(() -> {
+                    if (!UserStore.apiBase(this).isEmpty()) runIo(() -> {
                         try { SiteApiClient.clearRemoteHistory(this); } catch (Exception ignored) { }
                     });
                     renderProfile();
                 }).show());
         body.addView(Ui.sectionTitle(this, "О TSUYU"));
-        TextView about = Ui.text(this, "Нативное Android-приложение на Java и XML · Media3 1.11.1 · тёмная тема и яркие синие акценты. Каталог, поиск, аккаунт, коллекция, история, обсуждения и комнаты подключаются к одному из API-сайтов из комплекта.", 12, Ui.SECONDARY, false);
+        TextView about = Ui.text(this, "Нативное Android-приложение на Java и XML · Media3 1.11.1. Встроен полный прямой API всех трёх сайтов: Kinobox/PlayCDN (Veoveo, Alloha, Turbo, Collaps, зеркало kinogram.best), Collaps API (bhcesh.me, зеркало atomics.ws) + Alloha API, Kodik API + kodik-add.com и TVMaze/IMDb для сезонов и серий.", 12, Ui.SECONDARY, false);
         about.setLineSpacing(Ui.dp(this, 3), 1f);
         about.setPadding(Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14));
         about.setBackground(Ui.shape(Ui.SURFACE, 10, this));
@@ -944,12 +989,12 @@ public final class MainActivity extends AppCompatActivity {
 
     private void refreshApiProfile(boolean showToast) {
         if (UserStore.apiBase(this).isEmpty()) return;
-        io.execute(() -> {
+        runIo(() -> {
             JSONObject response = null;
             try { response = SiteApiClient.authMe(this); } catch (Exception ignored) { }
             JSONObject result = response;
             main.post(() -> {
-                if (isFinishing() || result == null) return;
+                if (!alive() || result == null) return;
                 JSONObject user = result.optJSONObject("user");
                 if (user == null || user.length() == 0) {
                     UserStore.clearApiUser(this);
@@ -1047,7 +1092,7 @@ public final class MainActivity extends AppCompatActivity {
 
     private void runLogin(String login, String password) {
         if (login.isEmpty() || password.isEmpty()) { Ui.toast(this, "Введите логин и пароль"); return; }
-        io.execute(() -> {
+        runIo(() -> {
             JSONObject response = null;
             String error = "Не удалось войти";
             try { response = SiteApiClient.login(this, login, password); }
@@ -1055,6 +1100,7 @@ public final class MainActivity extends AppCompatActivity {
             JSONObject result = response;
             String message = error;
             main.post(() -> {
+                if (!alive()) return;
                 JSONObject user = result == null ? null : result.optJSONObject("user");
                 if (user == null) Ui.toast(this, message);
                 else {
@@ -1069,7 +1115,7 @@ public final class MainActivity extends AppCompatActivity {
 
     private void runRegister(String username, String email, String displayName, String password) {
         if (username.length() < 3 || password.length() < 6) { Ui.toast(this, "Логин — от 3 символов, пароль — от 6"); return; }
-        io.execute(() -> {
+        runIo(() -> {
             JSONObject response = null;
             String error = "Не удалось создать аккаунт";
             try { response = SiteApiClient.register(this, username, email, displayName.isEmpty() ? username : displayName, password); }
@@ -1077,6 +1123,7 @@ public final class MainActivity extends AppCompatActivity {
             JSONObject result = response;
             String message = error;
             main.post(() -> {
+                if (!alive()) return;
                 JSONObject user = result == null ? null : result.optJSONObject("user");
                 if (user == null) Ui.toast(this, message);
                 else {
@@ -1090,11 +1137,12 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void runLogout() {
-        io.execute(() -> {
+        runIo(() -> {
             boolean ok = false;
             try { SiteApiClient.logout(this); ok = true; } catch (Exception ignored) { }
             boolean result = ok;
             main.post(() -> {
+                if (!alive()) return;
                 UserStore.clearApiUser(this);
                 renderProfile();
                 Ui.toast(this, result ? "Вы вышли из аккаунта" : "Локальный профиль обновлён");
@@ -1102,44 +1150,71 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void showBalancerPicker() {
+        if (!alive()) return;
+        String[] keys = {"auto", "collaps", "veoveo", "kodik", "alloha", "turbo"};
+        String[] labels = {
+                "Авто (умный — по региону и жанру)",
+                "Collaps HD (лучшее для РФ/СНГ)",
+                "Veoveo (работает глобально)",
+                "Kodik (дорамы, аниме, глобально)",
+                "Alloha (резерв и озвучки)",
+                "Turbo (быстрый резерв)"
+        };
+        String current = UserStore.preferredBalancer(this);
+        int checked = 0;
+        for (int i = 0; i < keys.length; i++) if (keys[i].equals(current)) { checked = i; break; }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Балансер по умолчанию")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    UserStore.setPreferredBalancer(this, keys[which]);
+                    Ui.toast(this, "Выбран: " + DirectApis.balancerLabel(keys[which]));
+                    dialog.dismiss();
+                    if (selectedTab == TAB_PROFILE) renderProfile();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     private void showSourceHealth() {
-        if (UserStore.apiBase(this).isEmpty()) {
-            Ui.toast(this, "Сначала подключите API-сайт");
-            showApiSettings();
-            return;
-        }
-        Ui.toast(this, "Проверяем источники…");
-        io.execute(() -> {
-            JSONObject result = null;
-            String error = "Не удалось связаться с сервером";
-            try { result = SiteApiClient.sourceHealth(this); }
-            catch (Exception e) { if (e.getMessage() != null) error = e.getMessage(); }
-            JSONObject health = result;
-            String message = error;
+        Ui.toast(this, "Проверяем все источники…");
+        runIo(() -> {
+            List<DirectApis.HealthItem> direct = DirectApis.checkSourcesHealth();
+            JSONObject siteHealth = null;
+            if (!UserStore.apiBase(this).trim().isEmpty()) {
+                try { siteHealth = SiteApiClient.sourceHealth(this); } catch (Exception ignored) { }
+            }
+            JSONObject extra = siteHealth;
             main.post(() -> {
-                if (health == null) {
-                    new MaterialAlertDialogBuilder(this).setTitle("Проверка источников").setMessage(message).setPositiveButton("ОК", null).show();
-                    return;
-                }
-                JSONArray sources = health.optJSONArray("sources");
-                if (sources == null || sources.length() == 0) {
-                    String status = health.optBoolean("ok", true) ? "API отвечает. Этот сайт не публикует подробный статус плееров." : "Сервер сообщил об ошибке.";
-                    new MaterialAlertDialogBuilder(this).setTitle("Состояние API").setMessage(status).setPositiveButton("ОК", null).show();
-                    return;
-                }
+                if (!alive()) return;
                 StringBuilder text = new StringBuilder();
-                for (int i = 0; i < sources.length(); i++) {
-                    JSONObject source = sources.optJSONObject(i);
-                    if (source == null) continue;
+                for (DirectApis.HealthItem item : direct) {
                     if (text.length() > 0) text.append("\n\n");
-                    text.append(source.optString("name", source.optString("id", "Источник")))
-                            .append(" · ").append(source.optString("status", "unknown"))
-                            .append(" · ").append(source.optInt("latencyMs", 0)).append(" мс");
-                    String note = source.optString("note", "");
-                    if (!note.isEmpty()) text.append("\n").append(note);
+                    String badge = "online".equals(item.status) ? "ONLINE"
+                            : "geo".equals(item.status) ? "РФ/СНГ"
+                            : "redirect".equals(item.status) ? "РЕДИРЕКТ" : "ОФЛАЙН";
+                    text.append(item.name).append(" · ").append(badge);
+                    if (item.latencyMs > 0) text.append(" · ").append(item.latencyMs).append(" мс");
+                    text.append("\n").append(item.role).append(" — ").append(item.note);
                 }
-                new MaterialAlertDialogBuilder(this).setTitle("Источники видео").setMessage(text.toString())
-                        .setPositiveButton("ОК", null).show();
+                if (extra != null) {
+                    JSONArray sources = extra.optJSONArray("sources");
+                    if (sources != null && sources.length() > 0) {
+                        text.append("\n\n— Ваш сервер (").append(UserStore.apiBase(this)).append(") —");
+                        for (int i = 0; i < sources.length(); i++) {
+                            JSONObject source = sources.optJSONObject(i);
+                            if (source == null) continue;
+                            text.append("\n").append(source.optString("name", source.optString("id", "Источник")))
+                                    .append(" · ").append(source.optString("status", "unknown"))
+                                    .append(" · ").append(source.optInt("latencyMs", 0)).append(" мс");
+                        }
+                    }
+                }
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle("Источники видео (3 сайта)")
+                        .setMessage(text.length() == 0 ? "Нет ответа от серверов." : text.toString())
+                        .setPositiveButton("ОК", null)
+                        .show();
             });
         });
     }
@@ -1173,7 +1248,7 @@ public final class MainActivity extends AppCompatActivity {
         input.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         input.setBackground(Ui.strokeShape(Ui.RAISED, 8, Ui.LINE, this));
         LinearLayout box = Ui.column(this);
-        TextView help = Ui.text(this, "Укажите корневой HTTPS-адрес любого из двух развернутых сайтов. TSUYU определит формат каталога и подключит поиск, тайтлы, плееры, аккаунт, коллекцию, историю, комментарии и комнаты.", 12, Ui.SECONDARY, false);
+        TextView help = Ui.text(this, "Прямые API всех трёх сайтов (Kinobox/PlayCDN, Collaps, Alloha, Kodik, TVMaze) уже встроены и работают автоматически. Укажите HTTPS-адрес своего развернутого сайта только если нужны облачные аккаунты, комментарии и комнаты просмотра.", 12, Ui.SECONDARY, false);
         help.setLineSpacing(Ui.dp(this, 2), 1f);
         box.addView(help);
         LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(-1, -2);
@@ -1221,18 +1296,22 @@ public final class MainActivity extends AppCompatActivity {
     private void openTitle(Title title, View shared) {
         Ui.tap(screenContainer);
         Intent intent = new Intent(this, DetailActivity.class);
-        intent.putExtra(DetailActivity.EXTRA_TITLE, title.toJson().toString());
-        if (shared != null && Ui.motionEnabled(this)) {
-            String name = "poster:" + title.stableKey();
-            shared.setTransitionName(name);
-            intent.putExtra(DetailActivity.EXTRA_TRANSITION, name);
-            startActivity(intent, ActivityOptions.makeSceneTransitionAnimation(this, shared, name).toBundle());
-        } else startActivity(intent);
+        Title.putExtra(intent, DetailActivity.EXTRA_TITLE, title);
+        if (shared != null && Ui.motionEnabled(this) && shared.isAttachedToWindow()) {
+            try {
+                String name = "poster:" + title.stableKey();
+                shared.setTransitionName(name);
+                intent.putExtra(DetailActivity.EXTRA_TRANSITION, name);
+                startActivity(intent, ActivityOptions.makeSceneTransitionAnimation(this, shared, name).toBundle());
+                return;
+            } catch (Exception ignored) { }
+        }
+        startActivity(intent);
     }
 
     private void openPlayer(Title title, String url, int season, int episode, String episodeTitle, String mime) {
         Intent intent = new Intent(this, PlayerActivity.class);
-        intent.putExtra(PlayerActivity.EXTRA_TITLE, title.toJson().toString());
+        Title.putExtra(intent, PlayerActivity.EXTRA_TITLE, title);
         intent.putExtra(PlayerActivity.EXTRA_URL, url == null ? "" : url);
         intent.putExtra(PlayerActivity.EXTRA_MIME, mime == null ? "" : mime);
         intent.putExtra(PlayerActivity.EXTRA_SEASON, season);
