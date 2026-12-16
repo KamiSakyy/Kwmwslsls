@@ -23,6 +23,7 @@ android/keystore/
 !/handoff/TSUYU-v1.0.apk
 !/handoff/TSUYU-v1.1.apk
 !/handoff/TSUYU-v1.0-public.zip
+!/handoff/TSUYU-v1.1-public.zip
 
 # Scratch assets and parser/test environments
 .scratch/
