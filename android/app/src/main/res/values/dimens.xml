@@ -1,0 +1,8 @@
+<resources>
+    <dimen name="page_horizontal_margin">18dp</dimen>
+    <dimen name="detail_hero_height">300dp</dimen>
+    <dimen name="player_surface_height">226dp</dimen>
+    <dimen name="episode_card_width">138dp</dimen>
+    <dimen name="episode_card_height">88dp</dimen>
+    <dimen name="tablet_page_max_width">1080dp</dimen>
+</resources>

@@ -1,0 +1,244 @@
+name: Android release build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: Optional X.Y version. Leave blank for branch builds; for a release, use the next +0.1 value.
+        required: false
+        type: string
+      transfer_apk:
+        description: Emit the unsigned APK in check annotations so the sandbox can package a locally signed handoff.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Minified Android release
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.version.outputs.version }}
+      transfer_groups: ${{ steps.apk-size.outputs.transfer_groups }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 36 SDK
+        run: sdkmanager --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+
+      - name: Verify published handoff APKs with apksigner
+        if: hashFiles('handoff/*.apk') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for apk in handoff/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          done
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6.5.0
+
+      - name: Test release versioning helper
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+      - name: Run Android unit tests
+        working-directory: android
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain :app:testDebugUnitTest > ../gradle-test.log 2>&1
+          result=$?
+          cat ../gradle-test.log
+          if (( result != 0 )); then
+            {
+              echo '### Android unit tests failed'
+              echo '```text'
+              tail -n 180 ../gradle-test.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            matches="$(grep -E '(^FAILURE:|^What went wrong:|^> |^e: |error:|Exception|cannot find symbol|Could not resolve|was not found|No such property|symbol:|location:|required:|found:)' ../gradle-test.log | tail -n 40 || true)"
+            if [[ -n "$matches" ]]; then
+              while IFS= read -r line; do
+                safe="${line//'%'/'%25'}"
+                safe="${safe//$'\r'/'%0D'}"
+                safe="${safe//$'\n'/'%0A'}"
+                echo "::error title=Android unit tests::$safe"
+              done <<< "$matches"
+            else
+              echo '::error title=Android unit tests::Tests failed without a matched diagnostic; inspect the job summary.'
+            fi
+          fi
+          exit "$result"
+
+      - name: Select install-compatible version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" == v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${INPUT_VERSION:-}" ]]; then
+            version="$INPUT_VERSION"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            latest_tag="$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1 || true)"
+            if [[ -n "$latest_tag" ]]; then
+              version="$(python3 scripts/release_version.py --version "${latest_tag#v}" --next)"
+            else
+              version="$(python3 scripts/release_version.py --current android/app/build.gradle --next)"
+            fi
+          else
+            version="$(python3 scripts/release_version.py --current android/app/build.gradle)"
+          fi
+          code="$(python3 scripts/release_version.py --version "$version" --code)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Building TSUYU $version (versionCode $code)"
+
+      - name: Assemble optimized release APK
+        working-directory: android
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease \
+            -PappVersionName='${{ steps.version.outputs.version }}' \
+            -PappVersionCode='${{ steps.version.outputs.code }}' > ../gradle-build.log 2>&1
+          result=$?
+          cat ../gradle-build.log
+          if (( result != 0 )); then
+            {
+              echo '### Gradle release build failed'
+              echo 'The following is the tail of the Gradle output:'
+              echo '```text'
+              tail -n 220 ../gradle-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            matches="$(grep -E '(^FAILURE:|^What went wrong:|^> |^e: |error:|Exception|cannot find symbol|Could not resolve|was not found|No such property|symbol:|location:|required:|found:)' ../gradle-build.log | tail -n 40 || true)"
+            if [[ -n "$matches" ]]; then
+              while IFS= read -r line; do
+                safe="${line//'%'/'%25'}"
+                safe="${safe//$'\r'/'%0D'}"
+                safe="${safe//$'\n'/'%0A'}"
+                echo "::error title=Gradle release build::$safe"
+              done <<< "$matches"
+            else
+              echo '::error title=Gradle release build::Gradle failed without a matched diagnostic; inspect the job summary.'
+            fi
+          fi
+          exit "$result"
+
+      - name: Check release APK size
+        id: apk-size
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk='android/app/build/outputs/apk/release/app-release-unsigned.apk'
+          if [[ ! -f "$apk" ]]; then
+            echo "Expected APK not found: $apk" >&2
+            find android/app/build/outputs/apk -type f -maxdepth 4 -print || true
+            exit 1
+          fi
+          bytes="$(stat -c '%s' "$apk")"
+          echo "bytes=$bytes" >> "$GITHUB_OUTPUT"
+          encoded_bytes=$(( ((bytes + 2) / 3) * 4 ))
+          chunks=$(( (encoded_bytes + 3999) / 4000 ))
+          groups=$(( (chunks + 8) / 9 ))
+          group_ids='['
+          for ((i = 0; i < groups; i++)); do
+            [[ "$i" -eq 0 ]] || group_ids+=','
+            group_ids+="$i"
+          done
+          group_ids+=']'
+          echo "transfer_groups=$group_ids" >> "$GITHUB_OUTPUT"
+          if (( bytes > 5000000 )); then
+            echo "::warning::APK is $bytes bytes; the target is at most 5,000,000 bytes."
+            echo 'over_limit=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "APK size: $bytes / 5,000,000 bytes"
+            echo 'over_limit=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload minified release build
+        uses: actions/upload-artifact@v7
+        with:
+          name: tsuyu-release-${{ steps.version.outputs.version }}-unsigned
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Enforce APK size target
+        if: steps.apk-size.outputs.over_limit == 'true'
+        run: |
+          echo 'The minified release APK exceeds the 5 MiB target.' >&2
+          exit 1
+
+  export-apk:
+    name: Export APK chunks ${{ matrix.group }}
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.transfer_apk) ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[handoff-apk]'))
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.build.outputs.transfer_groups) }}
+    steps:
+      - name: Download unsigned APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: tsuyu-release-${{ needs.build.outputs.version_name }}-unsigned
+          path: .transfer
+
+      - name: Emit APK transfer annotations
+        shell: python
+        env:
+          TRANSFER_GROUP: ${{ matrix.group }}
+        run: |
+          import base64
+          import hashlib
+          import os
+          from pathlib import Path
+
+          candidates = list(Path('.transfer').rglob('app-release-unsigned.apk'))
+          if len(candidates) != 1:
+              raise SystemExit(f'Expected one APK in downloaded artifact, found {len(candidates)}')
+          apk = candidates[0]
+          data = apk.read_bytes()
+          encoded = base64.b64encode(data).decode('ascii')
+          chunk_size = 4000
+          chunks_per_group = 9
+          group = int(os.environ['TRANSFER_GROUP'])
+          first = group * chunks_per_group
+          selected = list(range(first, min(first + chunks_per_group, (len(encoded) + chunk_size - 1) // chunk_size)))
+          if group == 0:
+              print(f'::notice title=APK_TRANSFER_META::name=app-release-unsigned.apk;bytes={len(data)};sha256={hashlib.sha256(data).hexdigest()}')
+          for index in selected:
+              start = index * chunk_size
+              print(f'::notice title=APK_TRANSFER_{index:04d}::{encoded[start:start + chunk_size]}')

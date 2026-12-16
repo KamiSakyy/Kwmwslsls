@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">TSUYU</string>
+    <string name="download_channel_name">Загрузки TSUYU</string>
+    <string name="download_channel_description">Прогресс офлайн-загрузок видео</string>
+    <string name="player_loading">Подключаем источник…</string>
+    <string name="offline_notice">Офлайн-загрузка доступна, когда источник предоставляет прямую MP4/HLS/DASH-ссылку.</string>
+</resources>

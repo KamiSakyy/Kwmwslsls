@@ -1,0 +1,33 @@
+# Android / Gradle build state
+.gradle/
+**/.gradle/
+**/build/
+android/local.properties
+local.properties
+*.iml
+.idea/
+
+# Locally generated signing material (never commit release keys)
+.local/
+android/keystore/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Local handoff binaries; generated separately from source commits
+/handoff/*
+!/handoff/.gitkeep
+!/handoff/README.md
+!/handoff/TSUYU-v1.0.apk
+!/handoff/TSUYU-v1.1.apk
+!/handoff/TSUYU-v1.0-public.zip
+!/handoff/TSUYU-v1.1-public.zip
+
+# Scratch assets and parser/test environments
+.scratch/
+.venv/
+gradle-build.log
+__pycache__/
+*.pyc
