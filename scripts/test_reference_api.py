@@ -58,6 +58,18 @@ class ReferenceApiTests(unittest.TestCase):
         self.assertIn('kodikPlayer', java)
         self.assertIn('allohaPlayers', java)
 
+    def test_webview_interception_never_calls_view_on_chromium_thread(self):
+        source = (JAVA / "PlayerActivity.java").read_text()
+        start = source.index("private class ProviderWebClient")
+        end = source.index("private final class RendererAwareWebClient", start)
+        callbacks = source[start:end]
+        intercept = callbacks[callbacks.index("shouldInterceptRequest"):callbacks.index("shouldOverrideUrlLoading")]
+        self.assertNotIn("view.getUrl()", intercept)
+        self.assertNotIn("view.getSettings()", intercept)
+        self.assertIn("webPageUrl", intercept)
+        self.assertIn("catch (Exception | LinkageError", intercept)
+        self.assertIn("private volatile String webPageUrl", source)
+
     def test_manifest_components_are_fully_qualified(self):
         import xml.etree.ElementTree as ET
         root = ET.parse(ROOT / 'android/app/src/main/AndroidManifest.xml').getroot()

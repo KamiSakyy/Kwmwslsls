@@ -43,8 +43,8 @@ finish() {
   local status=$?
   capture
   if (( status != 0 )); then
-    annotate_bundle .scratch/smoke-crash.txt 'FATAL|Fatal signal|AndroidRuntime|crash|Crash|ru.kwmwslsls|signal|ANR' 'Android crash buffer diagnostic' 12
-    annotate_bundle .scratch/smoke-logcat.txt 'FATAL|Fatal signal|signal [0-9]|crash_dump|AndroidRuntime.*(FATAL|Exception|Error|ru.kwmwslsls)|ANR|am_crash|am_proc_died.*ru.kwmwslsls|am_kill.*ru.kwmwslsls|Killing.*ru.kwmwslsls|Process.*ru.kwmwslsls|Unable to find explicit activity|ClassNotFound|InflateException|INSTALL_FAILED|Force finishing.*ru.kwmwslsls|WebView.*(error|fail|crash)|chromium.*(error|fail|crash)' 'Android crash diagnostic' 20
+    annotate_bundle .scratch/smoke-crash.txt 'FATAL|Fatal signal|AndroidRuntime|crash|Crash|ru.kwmwslsls|signal|ANR|jni_android|Java exception|System.err|java.lang' 'Android crash buffer diagnostic' 12
+    annotate_bundle .scratch/smoke-logcat.txt 'FATAL|Fatal signal|signal [0-9]|crash_dump|AndroidRuntime.*(FATAL|Exception|Error|ru.kwmwslsls)|ANR|am_crash|am_proc_died.*ru.kwmwslsls|am_kill.*ru.kwmwslsls|Killing.*ru.kwmwslsls|Process.*ru.kwmwslsls|Unable to find explicit activity|ClassNotFound|InflateException|INSTALL_FAILED|Force finishing.*ru.kwmwslsls|WebView.*(error|fail|crash|method)|chromium.*(error|fail|crash)|jni_android|Java exception|System.err|java.lang' 'Android crash diagnostic' 20
     annotate_bundle .scratch/smoke-logcat.txt 'TSUYU' 'Android TSUYU diagnostic' 28
     annotate_bundle .scratch/smoke-logcat.txt 'ActivityManager.*ru.kwmwslsls|ActivityTaskManager.*ru.kwmwslsls|ActivityManager.*(Force finishing|has died).*ru.kwmwslsls|ActivityTaskManager.*(Force finishing|has died).*ru.kwmwslsls' 'Android app activity diagnostic' 14
     annotate_bundle .scratch/smoke-activities.txt 'mResumedActivity|mFocusedActivity|topResumedActivity|ResumedActivity|realActivity=.*ru.kwmwslsls|app=ProcessRecord|mCurrentFocus' 'Android activity diagnostic' 12

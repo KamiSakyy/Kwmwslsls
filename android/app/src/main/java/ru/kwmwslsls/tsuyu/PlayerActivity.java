@@ -99,7 +99,7 @@ public final class PlayerActivity extends AppCompatActivity {
     };
 
     private Title title;
-    private String sourceUrl = "";
+    private volatile String sourceUrl = "";
     private String sourceName = "Источник";
     private String sourceMime = "";
     private String episodeName = "";
@@ -116,6 +116,7 @@ public final class PlayerActivity extends AppCompatActivity {
     private boolean controlsVisible = true;
     private boolean providerPlaying;
     private volatile int webGeneration;
+    private volatile String webPageUrl = "";
     private volatile String probedSegment = "";
     private String snifferScript = "";
     private final StreamSniffer sniffer = new StreamSniffer();
@@ -467,6 +468,7 @@ public final class PlayerActivity extends AppCompatActivity {
     private void startWebView(String url) {
         stopWebView();
         final int generation = ++webGeneration;
+        webPageUrl = url;
         try {
             webView = new WebView(this);
             configureWebView(url, generation);
@@ -522,12 +524,16 @@ public final class PlayerActivity extends AppCompatActivity {
         ProviderWebClient(int generation) { this.generation = generation; }
 
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            if (request != null && request.getUrl() != null) observeStream(request.getUrl().toString(),
-                    StreamSniffer.header(request.getRequestHeaders(), "Accept"), request.getRequestHeaders(), view.getUrl(), generation);
+            // Chromium invokes these callbacks off the UI thread; never call WebView methods here.
+            try {
+                if (request != null && request.getUrl() != null) observeStream(request.getUrl().toString(),
+                        StreamSniffer.header(request.getRequestHeaders(), "Accept"), request.getRequestHeaders(), webPageUrl, generation);
+            } catch (Exception | LinkageError error) { android.util.Log.w("TSUYU", "PlayerActivity request observation failed", error); }
             return null;
         }
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, String requestUrl) {
-            observeStream(requestUrl, "", null, view.getUrl(), generation);
+            try { observeStream(requestUrl, "", null, webPageUrl, generation); }
+            catch (Exception | LinkageError error) { android.util.Log.w("TSUYU", "PlayerActivity request observation failed", error); }
             return null;
         }
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -535,12 +541,14 @@ public final class PlayerActivity extends AppCompatActivity {
         }
         @Override public void onPageStarted(WebView view, String pageUrl, android.graphics.Bitmap favicon) {
             if (webView == view && generation == webGeneration) {
+                if (pageUrl != null && !pageUrl.isEmpty()) webPageUrl = pageUrl;
                 android.util.Log.i("TSUYU", "PlayerActivity WebView page started: " + pageUrl);
                 loading.setVisibility(View.VISIBLE);
             }
         }
         @Override public void onPageFinished(WebView view, String pageUrl) {
             if (webView != view || generation != webGeneration) return;
+            if (pageUrl != null && !pageUrl.isEmpty()) webPageUrl = pageUrl;
             android.util.Log.i("TSUYU", "PlayerActivity WebView page finished: " + pageUrl);
             loading.setVisibility(View.GONE);
             injectSniffer(view);
@@ -717,6 +725,7 @@ public final class PlayerActivity extends AppCompatActivity {
 
     private void stopWebView() {
         webGeneration++;
+        webPageUrl = "";
         if (providerFullscreenView != null) hideProviderFullscreen();
         if (webView != null) {
             WebView view = webView;
