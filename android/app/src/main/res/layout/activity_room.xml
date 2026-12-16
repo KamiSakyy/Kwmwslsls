@@ -1,0 +1,23 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/room_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ink"
+    android:fitsSystemWindows="false"
+    android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="14dp" android:paddingTop="8dp" android:paddingEnd="14dp" android:paddingBottom="8dp">
+        <ImageButton android:id="@+id/room_back" android:layout_width="42dp" android:layout_height="46dp" android:background="@drawable/bg_icon_button" android:contentDescription="@string/player_back" android:padding="10dp" android:src="@drawable/ic_back" android:tint="@color/text_primary" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium" android:text="Смотреть вместе" android:textColor="@color/text_primary" android:textSize="16sp" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Комнаты и общий просмотр" android:textColor="@color/text_secondary" android:textSize="10sp" />
+        </LinearLayout>
+        <ImageButton android:id="@+id/room_refresh" android:layout_width="42dp" android:layout_height="44dp" android:background="@drawable/bg_icon_button" android:contentDescription="@string/refresh_catalog" android:padding="10dp" android:src="@drawable/ic_refresh" android:tint="@color/vk_blue" />
+    </LinearLayout>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:overScrollMode="never">
+        <LinearLayout android:id="@+id/room_content" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="@dimen/screen_padding" android:paddingTop="6dp" android:paddingEnd="@dimen/screen_padding" android:paddingBottom="18dp" />
+    </ScrollView>
+    <LinearLayout android:id="@+id/room_composer" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:layout_marginBottom="10dp" android:background="@drawable/bg_button_secondary" android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp" android:visibility="gone">
+        <EditText android:id="@+id/room_message" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:background="@android:color/transparent" android:hint="Сообщение в комнату…" android:imeOptions="actionSend" android:inputType="textCapSentences" android:singleLine="true" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:textSize="13sp" />
+        <TextView android:id="@+id/room_send" android:layout_width="46dp" android:layout_height="42dp" android:background="@drawable/bg_button_primary" android:clickable="true" android:focusable="true" android:gravity="center" android:stateListAnimator="@animator/press_scale" android:text="➤" android:textColor="@color/text_primary" android:textSize="17sp" />
+    </LinearLayout>
+</LinearLayout>

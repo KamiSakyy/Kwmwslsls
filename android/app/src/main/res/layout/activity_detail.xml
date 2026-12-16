@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/ink"
-    android:fitsSystemWindows="true">
+    android:fitsSystemWindows="false">
 
     <ScrollView
         android:id="@+id/detail_scroll"
@@ -18,12 +18,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingBottom="100dp">
+            android:paddingBottom="108dp">
 
             <FrameLayout
                 android:id="@+id/detail_hero"
                 android:layout_width="match_parent"
-                android:layout_height="300dp">
+                android:layout_height="@dimen/hero_height">
 
                 <ImageView
                     android:id="@+id/detail_backdrop"
@@ -108,6 +108,7 @@
                     android:background="@drawable/bg_button_primary"
                     android:clickable="true"
                     android:focusable="true"
+                    android:stateListAnimator="@animator/press_scale"
                     android:fontFamily="sans-serif-medium"
                     android:gravity="center"
                     android:text="▶   Смотреть"
@@ -123,6 +124,7 @@
                     android:background="@drawable/bg_button_secondary"
                     android:clickable="true"
                     android:focusable="true"
+                    android:stateListAnimator="@animator/press_scale"
                     android:fontFamily="sans-serif-medium"
                     android:gravity="center"
                     android:text="♡   В коллекцию"
@@ -328,4 +330,17 @@
                 android:paddingEnd="18dp" />
         </LinearLayout>
     </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/detail_bottom_navigation"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/nav_height"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_bottom_navigation"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="5dp" />
 </FrameLayout>

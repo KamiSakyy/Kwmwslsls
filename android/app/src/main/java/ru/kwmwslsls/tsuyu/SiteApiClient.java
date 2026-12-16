@@ -750,6 +750,8 @@ public final class SiteApiClient {
             thread.setDaemon(true);
             thread.start();
         }
+        public boolean isRunning() { return running.get(); }
+
         @Override public void close() {
             running.set(false);
             HttpURLConnection conn = connection;

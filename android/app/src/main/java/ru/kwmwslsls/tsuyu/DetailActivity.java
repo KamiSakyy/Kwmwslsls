@@ -1,8 +1,6 @@
 package ru.kwmwslsls.tsuyu;
 
-import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,6 +17,10 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -27,8 +29,9 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public final class DetailActivity extends Activity {
+public final class DetailActivity extends AppCompatActivity {
     public static final String EXTRA_TITLE = "title_json";
+    public static final String EXTRA_TRANSITION = "poster_transition";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private Title title;
@@ -51,15 +54,19 @@ public final class DetailActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.BG);
-        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(true);
         String encoded = getIntent().getStringExtra(EXTRA_TITLE);
         try { title = Title.fromJson(new JSONObject(encoded == null ? "{}" : encoded)); }
         catch (Exception ignored) { title = new Title(); }
         selectedSeason = UserStore.progressSeason(this, title);
         selectedEpisode = UserStore.progressEpisode(this, title);
         setContentView(R.layout.activity_detail);
+        Ui.edgeToEdge(this, findViewById(R.id.detail_root));
+        String transition = getIntent().getStringExtra(EXTRA_TRANSITION);
+        if (transition != null && !transition.isEmpty()) {
+            findViewById(R.id.detail_backdrop).setTransitionName(transition);
+            postponeEnterTransition();
+            main.postDelayed(this::startPostponedEnterTransition, 700);
+        }
         bindViews();
         buildBottomNavigation();
         renderDetail();
@@ -68,13 +75,14 @@ public final class DetailActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
+        main.removeCallbacksAndMessages(null);
         io.shutdownNow();
+        super.onDestroy();
     }
 
     private void bindViews() {
         ImageButton back = findViewById(R.id.detail_back);
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> { Ui.tap(v); finishAfterTransition(); });
         ImageButton favorite = findViewById(R.id.detail_favorite);
         favorite.setOnClickListener(v -> toggleFavorite(favorite));
         bookmarkButton = findViewById(R.id.detail_bookmark);
@@ -109,20 +117,17 @@ public final class DetailActivity extends Activity {
                         : "Встроенный источник · плеер откроется внутри TSUYU.");
         ImageView backdrop = findViewById(R.id.detail_backdrop);
         backdrop.setBackgroundResource(R.drawable.bg_poster_placeholder);
-        ArtworkLoader.load(backdrop, title.backdrop.trim().isEmpty() ? title.poster : title.backdrop);
+        ArtworkLoader.load(backdrop, title.backdrop.trim().isEmpty() ? title.poster : title.backdrop, this::startPostponedEnterTransition);
         updateFavorite(favorite);
         likeButton.setVisibility("siteA".equals(title.backend) ? View.VISIBLE : View.GONE);
         updateLike();
     }
 
     private void buildBottomNavigation() {
-        FrameLayout root = findViewById(R.id.detail_root);
-        LinearLayout nav = new LinearLayout(this);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setGravity(Gravity.CENTER);
-        nav.setPadding(Ui.dp(this, 4), Ui.dp(this, 5), Ui.dp(this, 4), Ui.dp(this, 5));
-        nav.setBackgroundResource(R.drawable.bg_bottom_navigation);
-        String[] labels = {"Главная", "Поиск", "Клипы", "Коллекция", "Загрузки", "Профиль"};
+        LinearLayout nav = findViewById(R.id.detail_bottom_navigation);
+        nav.removeAllViews();
+        String[] labels = {getString(R.string.nav_home), getString(R.string.nav_catalog), getString(R.string.nav_clips),
+                getString(R.string.nav_collection), getString(R.string.nav_downloads), getString(R.string.nav_profile)};
         int[] icons = {R.drawable.ic_home, R.drawable.ic_search, R.drawable.ic_clip,
                 R.drawable.ic_heart, R.drawable.ic_download, R.drawable.ic_profile};
         for (int i = 0; i < labels.length; i++) {
@@ -136,8 +141,11 @@ public final class DetailActivity extends Activity {
             int color = active ? Ui.BLUE : Ui.MUTED;
             icon.setImageTintList(android.content.res.ColorStateList.valueOf(color));
             label.setTextColor(active ? Ui.WHITE : Ui.MUTED);
-            if (active) item.setBackground(Ui.shape(0x22147FFB, 10, this));
+            item.findViewById(R.id.nav_indicator).setVisibility(active ? View.VISIBLE : View.INVISIBLE);
+            item.setContentDescription(labels[i]);
+            Ui.interactive(item);
             item.setOnClickListener(v -> {
+                Ui.tap(v);
                 Intent intent = new Intent(this, MainActivity.class);
                 intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 intent.putExtra(MainActivity.EXTRA_START_TAB, tab);
@@ -146,13 +154,12 @@ public final class DetailActivity extends Activity {
             });
             nav.addView(item);
         }
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 64), Gravity.BOTTOM);
-        lp.setMargins(Ui.dp(this, 7), 0, Ui.dp(this, 7), Ui.dp(this, 8));
-        root.addView(nav, lp);
     }
 
     private void renderDetail() {
         if (title == null) return;
+        Ui.change(seasonChips);
+        Ui.change(episodeList);
         seasonChips.removeAllViews();
         episodeList.removeAllViews();
         List<Title.Season> seasons = activeSeasons();
@@ -218,7 +225,7 @@ public final class DetailActivity extends Activity {
                     reloadPlayerVariants();
                     startPlayback(episode);
                 });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 138), Ui.dp(this, 88));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dimen(this, R.dimen.episode_card_width), Ui.dimen(this, R.dimen.episode_card_height));
                 lp.rightMargin = Ui.dp(this, 9);
                 episodeList.addView(card, lp);
             }
@@ -258,6 +265,7 @@ public final class DetailActivity extends Activity {
     }
 
     private void renderVariants() {
+        Ui.change(variantList);
         variantList.removeAllViews();
         if (!cuts.isEmpty()) {
             for (KodikApi.Cut cut : cuts) {
@@ -329,6 +337,7 @@ public final class DetailActivity extends Activity {
 
     private void renderComments() {
         if (commentsList == null) return;
+        Ui.change(commentsList);
         commentsList.removeAllViews();
         if (comments.length() == 0) {
             TextView empty = Ui.text(this, UserStore.apiBase(this).isEmpty()
@@ -436,6 +445,7 @@ public final class DetailActivity extends Activity {
                 if (result == null) { Ui.toast(this, "Не удалось обновить лайк"); return; }
                 title.liked = result.optBoolean("liked", !title.liked);
                 title.likesCount = result.optInt("likesCount", title.likesCount);
+                Ui.pop(likeButton);
                 updateLike();
             });
         });
@@ -513,6 +523,7 @@ public final class DetailActivity extends Activity {
     private void toggleFavorite(ImageButton imageButton) {
         boolean added = UserStore.toggleFavorite(this, title);
         title.favorited = added;
+        Ui.pop(imageButton);
         updateFavorite(imageButton);
         Ui.toast(this, added ? "Добавлено в коллекцию" : "Удалено из коллекции");
         if (UserStore.apiBase(this).isEmpty() || !title.backend.startsWith("site")) return;
@@ -600,7 +611,7 @@ public final class DetailActivity extends Activity {
             main.post(() -> {
                 playButton.setEnabled(true);
                 if (result.isEmpty()) {
-                    new android.app.AlertDialog.Builder(this).setTitle("Источник не найден")
+                    new MaterialAlertDialogBuilder(this).setTitle("Источник не найден")
                             .setMessage(message).setPositiveButton("Понятно", null).show();
                     return;
                 }
@@ -617,7 +628,7 @@ public final class DetailActivity extends Activity {
 
     private void startPlaybackWithUrl(String url, Title.Episode episode, String label, int season, int episodeNo) {
         if (url == null || url.trim().isEmpty()) {
-            new android.app.AlertDialog.Builder(this)
+            new MaterialAlertDialogBuilder(this)
                     .setTitle("Источник не найден")
                     .setMessage("В данных каталога нет адреса для воспроизведения.")
                     .setPositiveButton("Понятно", null).show();

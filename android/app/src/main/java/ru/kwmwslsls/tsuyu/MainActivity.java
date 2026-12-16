@@ -1,11 +1,10 @@
 package ru.kwmwslsls.tsuyu;
 
-import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.ActivityOptions;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -18,7 +17,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.content.Context;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
@@ -26,11 +24,18 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.media3.exoplayer.offline.Download;
+import androidx.media3.exoplayer.offline.DownloadManager;
+import androidx.recyclerview.widget.DefaultItemAnimator;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -44,7 +49,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public final class MainActivity extends Activity {
+public final class MainActivity extends AppCompatActivity {
     public static final String EXTRA_START_TAB = "start_tab";
     public static final int TAB_HOME = 0;
     public static final int TAB_CATALOG = 1;
@@ -71,20 +76,38 @@ public final class MainActivity extends Activity {
     private EditText searchInput;
     private Runnable pendingSearch;
     private boolean catalogLoading;
-    private GridLayout catalogGrid;
+    private RecyclerView catalogGrid;
+    private TitleAdapter catalogAdapter;
     private TextView catalogStatus;
     private TextView catalogEmpty;
+    private View catalogLoadingView;
     private String catalogSearchQuery = "";
-    private int catalogCardWidth;
+    private RecyclerView downloadsList;
+    private DownloadAdapter downloadAdapter;
+    private TextView downloadsEmpty;
+    private final LinkedHashMap<String, Download> downloadItems = new LinkedHashMap<>();
+    private boolean downloadListenerRegistered;
+    private DownloadManager downloadManager;
+    private final DownloadManager.Listener downloadListener = new DownloadManager.Listener() {
+        @Override public void onDownloadChanged(DownloadManager manager, Download download, Exception finalException) {
+            main.post(() -> {
+                downloadItems.put(download.request.id, download);
+                if (selectedTab == TAB_DOWNLOADS) updateDownloads();
+            });
+        }
+        @Override public void onDownloadRemoved(DownloadManager manager, Download download) {
+            main.post(() -> {
+                downloadItems.remove(download.request.id);
+                if (selectedTab == TAB_DOWNLOADS) updateDownloads();
+            });
+        }
+    };
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.BG);
-        getWindow().getDecorView().setSystemUiVisibility(0);
-        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(true);
         setContentView(R.layout.activity_main);
+        Ui.edgeToEdge(this, findViewById(R.id.main_root));
         screenContainer = findViewById(R.id.screen_container);
         bottomNav = findViewById(R.id.bottom_navigation);
         selectedTab = Math.max(TAB_HOME, Math.min(TAB_PROFILE, getIntent().getIntExtra(EXTRA_START_TAB, TAB_HOME)));
@@ -143,14 +166,23 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
-        io.shutdownNow();
+        if (downloadManager != null) downloadManager.removeListener(downloadListener);
         if (pendingSearch != null) main.removeCallbacks(pendingSearch);
+        main.removeCallbacksAndMessages(null);
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        renderCurrentTab();
     }
 
     private void buildNavigation() {
         bottomNav.removeAllViews();
-        String[] labels = {"Главная", "Поиск", "Клипы", "Коллекция", "Загрузки", "Профиль"};
+        String[] labels = {getString(R.string.nav_home), getString(R.string.nav_catalog), getString(R.string.nav_clips),
+                getString(R.string.nav_collection), getString(R.string.nav_downloads), getString(R.string.nav_profile)};
         int[] icons = {R.drawable.ic_home, R.drawable.ic_search, R.drawable.ic_clip,
                 R.drawable.ic_heart, R.drawable.ic_download, R.drawable.ic_profile};
         for (int i = 0; i < labels.length; i++) {
@@ -160,6 +192,8 @@ public final class MainActivity extends Activity {
             TextView label = item.findViewById(R.id.nav_label);
             icon.setImageResource(icons[i]);
             label.setText(labels[i]);
+            item.setContentDescription(labels[i]);
+            Ui.interactive(item);
             item.setOnClickListener(v -> { Ui.tap(v); setTab(tab); });
             bottomNav.addView(item);
         }
@@ -175,11 +209,15 @@ public final class MainActivity extends Activity {
             int color = active ? Ui.BLUE : Ui.MUTED;
             icon.setImageTintList(ColorStateList.valueOf(color));
             label.setTextColor(active ? Ui.WHITE : Ui.MUTED);
-            item.setBackground(active ? Ui.shape(0x22147FFB, 12, this) : null);
+            View indicator = item.findViewById(R.id.nav_indicator);
+            if (active && indicator.getVisibility() != View.VISIBLE) Ui.pop(indicator);
+            indicator.setVisibility(active ? View.VISIBLE : View.INVISIBLE);
+            item.setSelected(active);
         }
     }
 
     private void setTab(int tab) {
+        if (selectedTab == tab && screenContainer.getChildCount() > 0) return;
         selectedTab = tab;
         updateNavigationColors();
         renderCurrentTab();
@@ -189,9 +227,12 @@ public final class MainActivity extends Activity {
         searchInput = null;
         if (selectedTab != TAB_CATALOG) {
             catalogGrid = null;
+            catalogAdapter = null;
             catalogStatus = null;
             catalogEmpty = null;
+            catalogLoadingView = null;
         }
+        if (selectedTab != TAB_DOWNLOADS) { downloadsList = null; downloadAdapter = null; downloadsEmpty = null; }
         if (selectedTab == TAB_HOME) renderHome();
         else if (selectedTab == TAB_CATALOG) renderCatalog();
         else if (selectedTab == TAB_CLIPS) renderClips();
@@ -268,156 +309,71 @@ public final class MainActivity extends Activity {
     }
 
     private void renderHome() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(false);
-        scroll.setClipToPadding(false);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout body = Ui.column(this);
-        body.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 24));
-        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
-
-        LinearLayout heading = Ui.row(this);
-        LinearLayout headingText = Ui.column(this);
-        TextView eyebrow = Ui.text(this, "TSUYU  ·  ВИДЕО ДЛЯ ВАС", 10, Ui.MUTED, true);
-        eyebrow.setLetterSpacing(0.08f);
-        headingText.addView(eyebrow);
-        TextView forYouTitle = Ui.text(this, "Для вас", 25, Ui.WHITE, true);
-        LinearLayout.LayoutParams hTitleLp = new LinearLayout.LayoutParams(-1, -2);
-        hTitleLp.topMargin = Ui.dp(this, 5);
-        headingText.addView(forYouTitle, hTitleLp);
-        heading.addView(headingText, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView refresh = Ui.text(this, "↻", 25, Ui.BLUE, true);
-        refresh.setGravity(Gravity.CENTER);
-        refresh.setBackground(Ui.strokeShape(Ui.SURFACE, 24, Ui.LINE, this));
-        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42));
-        refresh.setOnClickListener(v -> { Ui.tap(v); refreshCatalogue("all", true); });
-        heading.addView(refresh, refreshLp);
-        body.addView(heading);
-
-        HorizontalScrollView filterScroll = new HorizontalScrollView(this);
-        filterScroll.setHorizontalScrollBarEnabled(false);
-        filterScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout filters = Ui.row(this);
+        View scroll = LayoutInflater.from(this).inflate(R.layout.screen_home, screenContainer, false);
+        LinearLayout filters = scroll.findViewById(R.id.home_filters);
+        LinearLayout sections = scroll.findViewById(R.id.home_sections);
+        GridLayout feed = scroll.findViewById(R.id.home_feed);
+        TextView status = scroll.findViewById(R.id.home_status);
+        scroll.findViewById(R.id.home_refresh).setOnClickListener(v -> { Ui.tap(v); Ui.pop(v); refreshCatalogue("all", true); });
         String[][] homeFilters = {{"all", "Для вас"}, {"ongoing", "Онгоинги"}, {"film", "Фильмы"}, {"top", "Топ-100"}};
         for (String[] filter : homeFilters) {
             TextView chip = Ui.chip(this, filter[1], homeFeedFilter.equals(filter[0]));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.rightMargin = Ui.dp(this, 8);
-            chip.setOnClickListener(v -> {
-                homeFeedFilter = filter[0];
-                renderHome();
-            });
+            chip.setOnClickListener(v -> { Ui.tap(v); homeFeedFilter = filter[0]; renderHome(); });
             filters.addView(chip, lp);
         }
-        filterScroll.addView(filters, new HorizontalScrollView.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams filtersLp = new LinearLayout.LayoutParams(-1, -2);
-        filtersLp.topMargin = Ui.dp(this, 14);
-        body.addView(filterScroll, filtersLp);
-
         List<Title> visible = sortForHome(catalog);
         if ("ongoing".equals(homeFeedFilter)) {
             List<Title> ongoing = new ArrayList<>();
             for (Title item : visible) if (item.isSeries() && item.episodesTotal > 0) ongoing.add(item);
             visible = ongoing;
-        } else if ("film".equals(homeFeedFilter)) {
-            visible = filterTitles(visible, "film");
-        }
-
+        } else if ("film".equals(homeFeedFilter)) visible = filterTitles(visible, "film");
+        if ("top".equals(homeFeedFilter)) visible.sort((a, b) -> Double.compare(b.rating, a.rating));
         List<Title> history = UserStore.history(this);
-        if ("all".equals(homeFeedFilter) && !history.isEmpty()) addSection(body, "Продолжить просмотр", "История", history, true);
-        if (visible.isEmpty()) {
-            TextView loading = Ui.text(this, catalogLoading ? "Синхронизируем каталог…" : "Пока нет тайтлов. Проверьте API в профиле.", 14, Ui.SECONDARY, false);
-            loading.setGravity(Gravity.CENTER);
-            loading.setPadding(Ui.dp(this, 12), Ui.dp(this, 36), Ui.dp(this, 12), Ui.dp(this, 36));
-            body.addView(loading);
-        } else {
-            if ("top".equals(homeFeedFilter)) visible.sort((a, b) -> Double.compare(b.rating, a.rating));
-            int count = Math.min(16, visible.size());
-            for (int i = 0; i < count; i++) {
-                View card = createFeedCard(visible.get(i));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                lp.topMargin = Ui.dp(this, 12);
-                body.addView(card, lp);
-            }
+        if ("all".equals(homeFeedFilter) && !history.isEmpty()) addSection(sections, "Продолжить просмотр", "История", history, true);
+        int columns = Ui.gridColumns(this, getResources().getDisplayMetrics().widthPixels - Ui.dimen(this, R.dimen.screen_padding) * 2,
+                1, getResources().getInteger(R.integer.feed_max_columns), R.dimen.feed_min_width);
+        feed.setColumnCount(columns);
+        int count = Math.min(16, visible.size());
+        for (int i = 0; i < count; i++) {
+            View card = createFeedCard(visible.get(i));
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+            lp.width = 0;
+            lp.height = -2;
+            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+            lp.setMargins(i % columns == 0 ? 0 : Ui.dp(this, 4), Ui.dp(this, 12), i % columns == columns - 1 ? 0 : Ui.dp(this, 4), 0);
+            feed.addView(card, lp);
         }
-        if (catalogLoading) {
-            TextView status = Ui.text(this, "Обновляем каталог…", 11, Ui.MUTED, false);
-            status.setGravity(Gravity.CENTER);
-            status.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 14));
-            body.addView(status);
-        }
-        screenContainer.removeAllViews();
-        screenContainer.addView(scroll);
+        if (visible.isEmpty()) status.setText(catalogLoading ? "Синхронизируем каталог…" : "Пока нет тайтлов. Проверьте API в профиле.");
+        else status.setText(catalogLoading ? "Обновляем каталог…" : "");
+        Ui.swap(screenContainer, scroll);
     }
 
     private View createFeedCard(Title title) {
-        LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.strokeShape(Ui.SURFACE, 15, Ui.LINE, this));
-        card.setClipToOutline(true);
-        FrameLayout media = new FrameLayout(this);
-        int widthDp = Math.round(getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density) - 32;
-        media.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(Ui.dp(this, 168), Ui.dp(this, widthDp * 9f / 16f))));
-        ImageView image = new ImageView(this);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setBackgroundResource(R.drawable.bg_poster_placeholder);
-        media.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        View card = LayoutInflater.from(this).inflate(R.layout.item_feed, null, false);
+        ImageView image = card.findViewById(R.id.feed_image);
+        ImageView avatar = card.findViewById(R.id.feed_avatar);
+        image.setTransitionName("poster:" + title.stableKey());
         ArtworkLoader.load(image, title.backdrop.trim().isEmpty() ? title.poster : title.backdrop);
-        View scrim = new View(this);
-        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x22000000, 0x00000000, 0x55000000}));
-        media.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
-        TextView quality = Ui.text(this, title.quality.trim().isEmpty() ? "TSUYU" : title.quality.toUpperCase(Locale.ROOT), 10, Ui.WHITE, true);
-        quality.setPadding(Ui.dp(this, 9), Ui.dp(this, 6), Ui.dp(this, 9), Ui.dp(this, 6));
-        quality.setBackground(Ui.shape(0xCC101318, 7, this));
-        FrameLayout.LayoutParams qualityLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        qualityLp.setMargins(Ui.dp(this, 10), Ui.dp(this, 10), 0, 0);
-        media.addView(quality, qualityLp);
+        ArtworkLoader.load(avatar, title.poster.trim().isEmpty() ? title.backdrop : title.poster);
+        ((TextView) card.findViewById(R.id.feed_quality)).setText(title.quality.trim().isEmpty() ? "TSUYU" : title.quality.toUpperCase(Locale.ROOT));
         String length = title.isSeries() && title.episodesTotal > 0 ? title.episodesTotal + " сер." : title.year > 0 ? String.valueOf(title.year) : "▶ Смотреть";
-        TextView duration = Ui.text(this, length, 11, Ui.WHITE, true);
-        duration.setPadding(Ui.dp(this, 8), Ui.dp(this, 5), Ui.dp(this, 8), Ui.dp(this, 5));
-        duration.setBackground(Ui.shape(0xCC101318, 6, this));
-        FrameLayout.LayoutParams durationLp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        durationLp.setMargins(0, 0, Ui.dp(this, 10), Ui.dp(this, 10));
-        media.addView(duration, durationLp);
-        card.addView(media);
-
-        LinearLayout info = Ui.row(this);
-        info.setPadding(Ui.dp(this, 11), Ui.dp(this, 10), Ui.dp(this, 11), Ui.dp(this, 11));
-        ImageView poster = new ImageView(this);
-        poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        poster.setBackground(Ui.shape(Ui.RAISED, 24, this));
-        info.addView(poster, new LinearLayout.LayoutParams(Ui.dp(this, 39), Ui.dp(this, 39)));
-        ArtworkLoader.load(poster, title.poster.trim().isEmpty() ? title.backdrop : title.poster);
-        LinearLayout text = Ui.column(this);
-        TextView name = Ui.text(this, title.title, 14, Ui.WHITE, true);
-        name.setMaxLines(1);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        TextView details = Ui.text(this, title.displayCategory() + (title.year > 0 ? "  ·  " + title.year : "")
-                + (title.rating > 0 ? String.format(Locale.US, "  ·  ★ %.1f", title.rating) : ""), 11, Ui.SECONDARY, false);
-        details.setMaxLines(1);
-        details.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        text.addView(name);
-        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(-1, -2);
-        detailLp.topMargin = Ui.dp(this, 4);
-        text.addView(details, detailLp);
-        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0, -2, 1);
-        textLp.leftMargin = Ui.dp(this, 10);
-        info.addView(text, textLp);
-        TextView more = Ui.text(this, "⋮", 22, Ui.SECONDARY, true);
-        more.setGravity(Gravity.CENTER);
-        more.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 2), 0);
-        info.addView(more, new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 40)));
-        more.setOnClickListener(v -> new AlertDialog.Builder(this)
+        ((TextView) card.findViewById(R.id.feed_duration)).setText(length);
+        ((TextView) card.findViewById(R.id.feed_title)).setText(title.title);
+        ((TextView) card.findViewById(R.id.feed_meta)).setText(title.displayCategory() + (title.year > 0 ? "  ·  " + title.year : "")
+                + (title.rating > 0 ? String.format(Locale.US, "  ·  ★ %.1f", title.rating) : ""));
+        card.findViewById(R.id.feed_more).setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setTitle(title.title)
                 .setItems(new String[]{UserStore.isFavorite(this, title) ? "Удалить из коллекции" : "В коллекцию", "Открыть тайтл"}, (dialog, which) -> {
                     if (which == 0) {
                         boolean added = UserStore.toggleFavorite(this, title);
                         syncFavorite(title, added);
+                        Ui.pop(v);
                         Ui.toast(this, added ? "Добавлено в коллекцию" : "Удалено из коллекции");
-                    } else openTitle(title);
+                    } else openTitle(title, image);
                 }).show());
-        card.addView(info);
-        card.setOnClickListener(v -> { Ui.tap(v); openTitle(title); });
+        card.setOnClickListener(v -> { Ui.tap(v); openTitle(title, image); });
         return card;
     }
 
@@ -508,8 +464,9 @@ public final class MainActivity extends Activity {
         LinearLayout row = Ui.row(this);
         for (int i = 0; i < Math.min(items.size(), 12); i++) {
             Title item = items.get(i);
-            View card = createTitleCard(item, continueWatching, 142);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 142), -2);
+            int width = Ui.dimen(this, R.dimen.rail_card_width);
+            View card = createTitleCard(item, continueWatching, width);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, -2);
             lp.rightMargin = Ui.dp(this, 9);
             row.addView(card, lp);
         }
@@ -521,6 +478,7 @@ public final class MainActivity extends Activity {
         View card = LayoutInflater.from(this).inflate(R.layout.item_title, null, false);
         ImageView poster = card.findViewById(R.id.card_poster);
         poster.setBackgroundResource(R.drawable.bg_poster_placeholder);
+        poster.setTransitionName("poster:" + title.stableKey());
         ArtworkLoader.load(poster, title.poster);
         TextView rating = card.findViewById(R.id.card_rating);
         if (title.rating > 0) {
@@ -537,45 +495,20 @@ public final class MainActivity extends Activity {
             int episode = UserStore.progressEpisode(this, title);
             meta.setText(title.isSeries() ? "Сезон " + season + " · Серия " + episode : "Продолжить просмотр");
         } else meta.setText(title.year > 0 ? String.valueOf(title.year) + (title.quality.trim().isEmpty() ? "" : " · " + title.quality) : title.quality);
-        card.setOnClickListener(v -> { Ui.tap(v); openTitle(title); });
+        card.setOnClickListener(v -> { Ui.tap(v); openTitle(title, poster); });
         return card;
     }
 
-    private void renderCatalog() {
-        renderCatalog("");
-        if (selectedTab == TAB_CATALOG) refreshCatalogue(categoryFilter, false);
-    }
+    private void renderCatalog() { renderCatalog(catalogSearchQuery); }
 
     private void renderCatalog(String initialQuery) {
         catalogSearchQuery = initialQuery == null ? "" : initialQuery;
-        ScrollView scroll = new ScrollView(this);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout body = Ui.column(this);
-        body.setPadding(Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 24));
-        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
-        TextView heading = Ui.text(this, "Каталог", 24, Ui.WHITE, true);
-        body.addView(heading);
-        EditText input = new EditText(this);
+        View root = LayoutInflater.from(this).inflate(R.layout.screen_catalog, screenContainer, false);
+        EditText input = root.findViewById(R.id.catalog_search);
         searchInput = input;
-        input.setSingleLine(true);
-        input.setTextSize(14);
-        input.setTextColor(Ui.WHITE);
-        input.setHintTextColor(Ui.MUTED);
-        input.setHint("Название, сериал или дорама");
-        input.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
-        input.setCompoundDrawableTintList(ColorStateList.valueOf(Ui.MUTED));
-        input.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
-        input.setBackground(Ui.strokeShape(Ui.RAISED, 10, Ui.LINE, this));
-        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         input.setText(catalogSearchQuery);
-        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
-        inputLp.topMargin = Ui.dp(this, 15);
-        body.addView(input, inputLp);
-
-        LinearLayout chips = Ui.row(this);
+        LinearLayout chips = root.findViewById(R.id.catalog_filters);
         String[][] filters = {{"all", "Все"}, {"dorama", "Дорамы"}, {"anime", "Аниме"}, {"series", "Сериалы"}, {"film", "Фильмы"}};
-        HorizontalScrollView chipScroll = new HorizontalScrollView(this);
-        chipScroll.setHorizontalScrollBarEnabled(false);
         for (String[] filter : filters) {
             TextView chip = Ui.chip(this, filter[1], categoryFilter.equals(filter[0]));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
@@ -585,51 +518,35 @@ public final class MainActivity extends Activity {
                 categoryFilter = filter[0];
                 String q = input.getText().toString().trim();
                 renderCatalog(q);
-                if (q.isEmpty()) refreshCatalogue(categoryFilter, false);
-                else searchRemote(q, categoryFilter);
+                if (q.isEmpty()) refreshCatalogue(categoryFilter, false); else searchRemote(q, categoryFilter);
             });
             chips.addView(chip, cp);
         }
-        chipScroll.addView(chips, new HorizontalScrollView.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(-1, -2);
-        chipLp.topMargin = Ui.dp(this, 12);
-        body.addView(chipScroll, chipLp);
-
-        LinearLayout sortRow = Ui.row(this);
+        LinearLayout sortRow = root.findViewById(R.id.catalog_sorts);
         String[][] sorts = {{"popular", "Популярное"}, {"rating", "Рейтинг"}, {"year", "Новинки"}};
         for (String[] sort : sorts) {
             TextView chip = Ui.chip(this, sort[1], catalogSort.equals(sort[0]));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.rightMargin = Ui.dp(this, 7);
             chip.setOnClickListener(v -> {
+                Ui.tap(v);
                 catalogSort = sort[0];
                 String q = input.getText().toString().trim();
                 renderCatalog(q);
-                if (q.isEmpty()) refreshCatalogue(categoryFilter, false);
-                else searchRemote(q, categoryFilter);
+                if (q.isEmpty()) refreshCatalogue(categoryFilter, false); else searchRemote(q, categoryFilter);
             });
             sortRow.addView(chip, lp);
         }
-        LinearLayout.LayoutParams sortLp = new LinearLayout.LayoutParams(-1, -2);
-        sortLp.topMargin = Ui.dp(this, 9);
-        body.addView(sortRow, sortLp);
-
-        catalogStatus = Ui.text(this, "", 11, Ui.MUTED, false);
-        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(-1, -2);
-        statusLp.topMargin = Ui.dp(this, 14);
-        body.addView(catalogStatus, statusLp);
-        catalogGrid = new GridLayout(this);
-        catalogGrid.setColumnCount(2);
-        LinearLayout.LayoutParams gridLp = new LinearLayout.LayoutParams(-1, -2);
-        gridLp.topMargin = Ui.dp(this, 10);
-        body.addView(catalogGrid, gridLp);
-        catalogEmpty = Ui.text(this, "", 13, Ui.SECONDARY, false);
-        catalogEmpty.setGravity(Gravity.CENTER);
-        catalogEmpty.setPadding(Ui.dp(this, 20), Ui.dp(this, 32), Ui.dp(this, 20), Ui.dp(this, 32));
-        body.addView(catalogEmpty);
-        catalogCardWidth = Math.max(132, (getResources().getDisplayMetrics().widthPixels / (int) getResources().getDisplayMetrics().density - 52) / 2);
+        catalogStatus = root.findViewById(R.id.catalog_status);
+        catalogLoadingView = root.findViewById(R.id.catalog_loading);
+        catalogGrid = root.findViewById(R.id.catalog_grid);
+        catalogEmpty = root.findViewById(R.id.catalog_empty);
+        catalogAdapter = new TitleAdapter(this::openTitle, false);
+        catalogGrid.setAdapter(catalogAdapter);
+        catalogGrid.setHasFixedSize(true);
+        catalogGrid.setItemAnimator(new DefaultItemAnimator());
+        configureGrid(catalogGrid);
         populateCatalog(catalogSearchQuery);
-
         input.setOnEditorActionListener((v, actionId, event) -> {
             String query = input.getText().toString().trim();
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -658,26 +575,29 @@ public final class MainActivity extends Activity {
             }
             @Override public void afterTextChanged(Editable s) { }
         });
-        screenContainer.removeAllViews();
-        screenContainer.addView(scroll);
+        Ui.swap(screenContainer, root);
+    }
+
+    private void configureGrid(RecyclerView grid) {
+        int available = grid.getWidth() > 0 ? grid.getWidth() : getResources().getDisplayMetrics().widthPixels - Ui.dimen(this, R.dimen.screen_padding) * 2;
+        int columns = Ui.gridColumns(this, available, 2, getResources().getInteger(R.integer.catalog_max_columns), R.dimen.grid_min_width);
+        if (grid.getLayoutManager() instanceof GridLayoutManager) ((GridLayoutManager) grid.getLayoutManager()).setSpanCount(columns);
+        else grid.setLayoutManager(new GridLayoutManager(this, columns));
+        if (grid.getItemDecorationCount() == 0) {
+            grid.addItemDecoration(new GridSpacing(Ui.dimen(this, R.dimen.grid_gap)));
+            grid.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (right - left != oldRight - oldLeft) configureGrid(grid);
+            });
+        }
     }
 
     private void populateCatalog(String query) {
-        if (catalogGrid == null || catalogEmpty == null || catalogStatus == null) return;
-        catalogGrid.removeAllViews();
+        if (catalogGrid == null || catalogEmpty == null || catalogStatus == null || catalogAdapter == null) return;
         List<Title> filtered = filterAndSearch(catalog, categoryFilter, query);
-        catalogStatus.setText(catalogLoading ? "Ищем в каталоге…" : resultLabel(query));
-        for (Title title : filtered) {
-            View card = createTitleCard(title, false, catalogCardWidth);
-            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-            lp.width = 0;
-            lp.height = -2;
-            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-            lp.setMargins(0, 0, Ui.dp(this, 8), Ui.dp(this, 11));
-            catalogGrid.addView(card, lp);
-        }
-        catalogEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
-        catalogEmpty.setText(catalogLoading ? "" : "Пока пусто. Измените запрос или подключите API каталога в профиле.");
+        catalogStatus.setText(catalogLoading ? getString(R.string.catalog_loading) : resultLabel(query));
+        if (catalogLoadingView != null) catalogLoadingView.setVisibility(catalogLoading ? View.VISIBLE : View.GONE);
+        catalogAdapter.submitList(new ArrayList<>(filtered));
+        catalogEmpty.setVisibility(filtered.isEmpty() && !catalogLoading ? View.VISIBLE : View.GONE);
     }
 
     private String resultLabel(String query) {
@@ -700,6 +620,9 @@ public final class MainActivity extends Activity {
                     && !item.originalTitle.toLowerCase(Locale.ROOT).contains(q)) continue;
             out.add(item);
         }
+        if ("year".equals(catalogSort)) out.sort((a, b) -> Integer.compare(b.year, a.year));
+        else if ("rating".equals(catalogSort)) out.sort((a, b) -> Double.compare(b.rating, a.rating));
+        else out.sort((a, b) -> Integer.compare(b.likesCount, a.likesCount));
         return out;
     }
 
@@ -710,8 +633,7 @@ public final class MainActivity extends Activity {
             TextView empty = Ui.text(this, "Кадры появятся после загрузки каталога", 14, Ui.SECONDARY, false);
             empty.setGravity(Gravity.CENTER);
             root.addView(empty, new FrameLayout.LayoutParams(-1, -1));
-            screenContainer.removeAllViews();
-            screenContainer.addView(root);
+            Ui.swap(screenContainer, root);
             return;
         }
         List<Title> items = sortForHome(catalog);
@@ -813,8 +735,7 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
-        screenContainer.removeAllViews();
-        screenContainer.addView(root);
+        Ui.swap(screenContainer, root);
     }
 
     private TextView addClipAction(LinearLayout parent, String symbol, String label) {
@@ -900,65 +821,56 @@ public final class MainActivity extends Activity {
             empty.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 28));
             body.addView(empty);
         } else addGrid(body, favorites);
-        screenContainer.removeAllViews();
-        screenContainer.addView(scroll);
+        Ui.swap(screenContainer, scroll);
     }
 
     private void renderDownloads() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout body = Ui.column(this);
-        body.setPadding(Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 26));
-        scroll.addView(body);
-        body.addView(Ui.text(this, "Загрузки", 24, Ui.WHITE, true));
-        TextView note = Ui.text(this, "Офлайн · прямые MP4/HLS/DASH-ссылки от источника", 12, Ui.SECONDARY, false);
-        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(-1, -2);
-        noteLp.topMargin = Ui.dp(this, 6);
-        body.addView(note, noteLp);
-        List<Download> downloads = DownloadCenter.all(this);
-        if (downloads.isEmpty()) {
-            TextView empty = Ui.text(this, "Здесь будут загруженные серии. Встроенные iframe-плееры не скачиваются; для офлайн-просмотра источник должен отдавать прямой MP4/HLS/DASH-файл или поток.", 13, Ui.SECONDARY, false);
-            empty.setPadding(Ui.dp(this, 12), Ui.dp(this, 20), Ui.dp(this, 12), Ui.dp(this, 18));
-            empty.setBackground(Ui.shape(Ui.SURFACE, 10, this));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = Ui.dp(this, 18);
-            body.addView(empty, lp);
-        } else {
-            for (Download download : downloads) {
-                LinearLayout card = Ui.row(this);
-                card.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
-                card.setBackground(Ui.strokeShape(Ui.SURFACE, 10, Ui.LINE, this));
-                TextView icon = Ui.text(this, download.state == Download.STATE_COMPLETED ? "✓" : "↓", 20, Ui.BLUE, true);
-                icon.setGravity(Gravity.CENTER);
-                card.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)));
-                LinearLayout details = Ui.column(this);
-                TextView title = Ui.text(this, DownloadCenter.savedTitle(download), 13, Ui.WHITE, true);
-                TextView state = Ui.text(this, DownloadCenter.formatState(download), 11, Ui.SECONDARY, false);
-                details.addView(title);
-                LinearLayout.LayoutParams stateLp = new LinearLayout.LayoutParams(-1, -2);
-                stateLp.topMargin = Ui.dp(this, 4);
-                details.addView(state, stateLp);
-                LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(0, -2, 1);
-                detailLp.leftMargin = Ui.dp(this, 10);
-                card.addView(details, detailLp);
-                TextView remove = Ui.text(this, "Удалить", 11, Ui.MUTED, true);
-                remove.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
-                remove.setOnClickListener(v -> { DownloadCenter.remove(this, download.request.id); main.postDelayed(this::renderDownloads, 350); });
-                card.addView(remove);
-                LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(-1, -2);
-                itemLp.topMargin = Ui.dp(this, 9);
-                body.addView(card, itemLp);
-                if (download.state == Download.STATE_COMPLETED) {
-                    card.setOnClickListener(v -> {
-                        Title titleModel = DownloadCenter.savedTitleModel(download);
-                        openPlayer(titleModel, download.request.uri.toString(),
-                                DownloadCenter.savedSeason(download), DownloadCenter.savedEpisode(download), titleModel.title);
+        View root = LayoutInflater.from(this).inflate(R.layout.screen_downloads, screenContainer, false);
+        downloadsList = root.findViewById(R.id.downloads_list);
+        downloadsEmpty = root.findViewById(R.id.downloads_empty);
+        downloadAdapter = new DownloadAdapter(new DownloadAdapter.Actions() {
+            @Override public void open(Download download) {
+                Title title = DownloadCenter.savedTitleModel(download);
+                openPlayer(title, download.request.uri.toString(), DownloadCenter.savedSeason(download), DownloadCenter.savedEpisode(download), title.title, DownloadCenter.savedMime(download));
+            }
+            @Override public void toggle(Download download) { DownloadCenter.toggle(MainActivity.this, download); }
+            @Override public void remove(Download download) { DownloadCenter.remove(MainActivity.this, download.request.id); }
+        });
+        downloadsList.setLayoutManager(new LinearLayoutManager(this));
+        downloadsList.setAdapter(downloadAdapter);
+        downloadsList.setItemAnimator(new DefaultItemAnimator());
+        if (!downloadListenerRegistered) {
+            downloadListenerRegistered = true;
+            io.execute(() -> {
+                try {
+                    DownloadManager manager = DownloadCenter.manager(getApplicationContext());
+                    List<Download> initial = DownloadCenter.all(getApplicationContext());
+                    main.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        downloadManager = manager;
+                        manager.addListener(downloadListener);
+                        for (Download download : initial) downloadItems.put(download.request.id, download);
+                        if (selectedTab == TAB_DOWNLOADS) updateDownloads();
+                    });
+                } catch (Exception ignored) {
+                    main.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        downloadListenerRegistered = false;
+                        if (selectedTab == TAB_DOWNLOADS) Ui.toast(this, "Не удалось открыть список загрузок");
                     });
                 }
-            }
+            });
         }
-        screenContainer.removeAllViews();
-        screenContainer.addView(scroll);
+        updateDownloads();
+        Ui.swap(screenContainer, root);
+    }
+
+    private void updateDownloads() {
+        if (downloadAdapter == null || downloadsEmpty == null) return;
+        List<Download> items = new ArrayList<>(downloadItems.values());
+        items.sort((a, b) -> Long.compare(b.startTimeMs, a.startTimeMs));
+        downloadAdapter.submitList(items);
+        downloadsEmpty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
     private void renderProfile() {
@@ -1006,7 +918,7 @@ public final class MainActivity extends Activity {
             refreshRemoteLibrary();
         });
         addSettingsRow(body, "Загрузки", "Офлайн-видео на устройстве", () -> setTab(TAB_DOWNLOADS));
-        addSettingsRow(body, "Очистить историю", "Удалить отметки просмотра", () -> new AlertDialog.Builder(this)
+        addSettingsRow(body, "Очистить историю", "Удалить отметки просмотра", () -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Очистить историю просмотра?")
                 .setMessage("Избранное и загрузки останутся на устройстве.")
                 .setNegativeButton("Отмена", null)
@@ -1027,8 +939,7 @@ public final class MainActivity extends Activity {
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 6));
         body.addView(version);
-        screenContainer.removeAllViews();
-        screenContainer.addView(scroll);
+        Ui.swap(screenContainer, scroll);
     }
 
     private void refreshApiProfile(boolean showToast) {
@@ -1055,7 +966,7 @@ public final class MainActivity extends Activity {
 
     private void showAuthOptions() {
         if (UserStore.apiBase(this).isEmpty()) {
-            new AlertDialog.Builder(this).setTitle("Сначала подключите сайт")
+            new MaterialAlertDialogBuilder(this).setTitle("Сначала подключите сайт")
                     .setMessage("Войдите через API-сервер, указанный в настройках профиля.")
                     .setNegativeButton("Позже", null)
                     .setPositiveButton("Настроить API", (dialog, which) -> showApiSettings()).show();
@@ -1065,7 +976,7 @@ public final class MainActivity extends Activity {
             showLoginDialog();
             return;
         }
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(UserStore.apiDisplayName(this))
                 .setMessage("Аккаунт @" + UserStore.apiUsername(this) + " подключён к сайту.")
                 .setNegativeButton("Закрыть", null)
@@ -1086,7 +997,7 @@ public final class MainActivity extends Activity {
         hint.setPadding(0, Ui.dp(this, 10), 0, 0);
         fields.addView(hint);
         fields.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
-        new AlertDialog.Builder(this).setTitle("Войти")
+        new MaterialAlertDialogBuilder(this).setTitle("Войти")
                 .setView(fields)
                 .setNegativeButton("Отмена", null)
                 .setNeutralButton("Регистрация", (dialog, which) -> showRegisterDialog())
@@ -1105,7 +1016,7 @@ public final class MainActivity extends Activity {
         fields.addView(email, authFieldLayout());
         fields.addView(password, authFieldLayout());
         fields.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
-        new AlertDialog.Builder(this).setTitle("Создать аккаунт")
+        new MaterialAlertDialogBuilder(this).setTitle("Создать аккаунт")
                 .setView(fields)
                 .setNegativeButton("Отмена", null)
                 .setNeutralButton("Уже есть аккаунт", (dialog, which) -> showLoginDialog())
@@ -1207,13 +1118,13 @@ public final class MainActivity extends Activity {
             String message = error;
             main.post(() -> {
                 if (health == null) {
-                    new AlertDialog.Builder(this).setTitle("Проверка источников").setMessage(message).setPositiveButton("ОК", null).show();
+                    new MaterialAlertDialogBuilder(this).setTitle("Проверка источников").setMessage(message).setPositiveButton("ОК", null).show();
                     return;
                 }
                 JSONArray sources = health.optJSONArray("sources");
                 if (sources == null || sources.length() == 0) {
                     String status = health.optBoolean("ok", true) ? "API отвечает. Этот сайт не публикует подробный статус плееров." : "Сервер сообщил об ошибке.";
-                    new AlertDialog.Builder(this).setTitle("Состояние API").setMessage(status).setPositiveButton("ОК", null).show();
+                    new MaterialAlertDialogBuilder(this).setTitle("Состояние API").setMessage(status).setPositiveButton("ОК", null).show();
                     return;
                 }
                 StringBuilder text = new StringBuilder();
@@ -1227,7 +1138,7 @@ public final class MainActivity extends Activity {
                     String note = source.optString("note", "");
                     if (!note.isEmpty()) text.append("\n").append(note);
                 }
-                new AlertDialog.Builder(this).setTitle("Источники видео").setMessage(text.toString())
+                new MaterialAlertDialogBuilder(this).setTitle("Источники видео").setMessage(text.toString())
                         .setPositiveButton("ОК", null).show();
             });
         });
@@ -1269,7 +1180,7 @@ public final class MainActivity extends Activity {
         editLp.topMargin = Ui.dp(this, 12);
         box.addView(input, editLp);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("API каталога")
                 .setView(box)
                 .setNegativeButton("Отмена", null)
@@ -1293,32 +1204,37 @@ public final class MainActivity extends Activity {
     }
 
     private void addGrid(LinearLayout parent, List<Title> items) {
-        GridLayout grid = new GridLayout(this);
-        grid.setColumnCount(2);
-        int width = Math.max(132, (getResources().getDisplayMetrics().widthPixels / (int) getResources().getDisplayMetrics().density - 52) / 2);
-        for (Title title : items) {
-            View card = createTitleCard(title, false, width);
-            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-            lp.width = 0;
-            lp.height = -2;
-            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-            lp.setMargins(0, 0, Ui.dp(this, 8), Ui.dp(this, 11));
-            grid.addView(card, lp);
-        }
-        parent.addView(grid);
+        RecyclerView grid = new RecyclerView(this);
+        grid.setClipToPadding(false);
+        grid.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        grid.setNestedScrollingEnabled(false);
+        grid.setItemAnimator(new DefaultItemAnimator());
+        TitleAdapter adapter = new TitleAdapter(this::openTitle, false);
+        grid.setAdapter(adapter);
+        adapter.submitList(new ArrayList<>(items));
+        configureGrid(grid);
+        parent.addView(grid, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private void openTitle(Title title) {
+    private void openTitle(Title title) { openTitle(title, null); }
+
+    private void openTitle(Title title, View shared) {
         Ui.tap(screenContainer);
         Intent intent = new Intent(this, DetailActivity.class);
         intent.putExtra(DetailActivity.EXTRA_TITLE, title.toJson().toString());
-        startActivity(intent);
+        if (shared != null && Ui.motionEnabled(this)) {
+            String name = "poster:" + title.stableKey();
+            shared.setTransitionName(name);
+            intent.putExtra(DetailActivity.EXTRA_TRANSITION, name);
+            startActivity(intent, ActivityOptions.makeSceneTransitionAnimation(this, shared, name).toBundle());
+        } else startActivity(intent);
     }
 
-    private void openPlayer(Title title, String url, int season, int episode, String episodeTitle) {
+    private void openPlayer(Title title, String url, int season, int episode, String episodeTitle, String mime) {
         Intent intent = new Intent(this, PlayerActivity.class);
         intent.putExtra(PlayerActivity.EXTRA_TITLE, title.toJson().toString());
         intent.putExtra(PlayerActivity.EXTRA_URL, url == null ? "" : url);
+        intent.putExtra(PlayerActivity.EXTRA_MIME, mime == null ? "" : mime);
         intent.putExtra(PlayerActivity.EXTRA_SEASON, season);
         intent.putExtra(PlayerActivity.EXTRA_EPISODE, episode);
         intent.putExtra(PlayerActivity.EXTRA_EPISODE_TITLE, episodeTitle == null ? "" : episodeTitle);

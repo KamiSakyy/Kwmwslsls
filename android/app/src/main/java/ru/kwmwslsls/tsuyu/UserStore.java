@@ -112,7 +112,13 @@ public final class UserStore {
     public static void saveProgress(Context context, Title title, int season, int episode, String url) {
         try {
             JSONObject map = new JSONObject(prefs(context).getString("history", "{}"));
+            JSONObject previous = map.optJSONObject(title.stableKey());
             JSONObject entry = title.toJson();
+            if (previous != null && previous.optInt("progressSeason", 1) == season && previous.optInt("progressEpisode", 1) == episode) {
+                for (String field : new String[]{"progressSec", "durationSec", "progressPercent", "watched"}) {
+                    if (previous.has(field)) entry.put(field, previous.get(field));
+                }
+            }
             entry.put("progressSeason", season);
             entry.put("progressEpisode", episode);
             entry.put("progressUrl", url == null ? "" : url);
@@ -153,6 +159,15 @@ public final class UserStore {
 
     public static int progressEpisode(Context context, Title title) {
         return progressField(context, title, "progressEpisode", 1);
+    }
+
+    public static int progressSeconds(Context context, Title title, int season, int episode) {
+        try {
+            JSONObject map = new JSONObject(prefs(context).getString("history", "{}"));
+            JSONObject item = map.optJSONObject(title.stableKey());
+            if (item == null || item.optInt("progressSeason", 1) != season || item.optInt("progressEpisode", 1) != episode) return 0;
+            return Math.max(0, item.optInt("progressSec", 0));
+        } catch (Exception ignored) { return 0; }
     }
 
     private static int progressField(Context context, Title title, String field, int fallback) {

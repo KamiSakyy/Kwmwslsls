@@ -1,0 +1,33 @@
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/feed_card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground"
+    android:stateListAnimator="@animator/press_scale"
+    app:cardBackgroundColor="@color/surface"
+    app:cardCornerRadius="9dp"
+    app:cardElevation="0dp"
+    app:rippleColor="@color/ripple"
+    app:strokeColor="@color/line"
+    app:strokeWidth="1dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+        <ru.kwmwslsls.tsuyu.VideoSurface android:layout_width="match_parent" android:layout_height="wrap_content" app:tsuyuAspectRatio="1.7777778">
+            <ImageView android:id="@+id/feed_image" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_poster_placeholder" android:contentDescription="" android:scaleType="centerCrop" />
+            <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_detail_scrim" />
+            <TextView android:id="@+id/feed_quality" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|start" android:layout_margin="10dp" android:background="@drawable/bg_badge" android:paddingStart="8dp" android:paddingTop="5dp" android:paddingEnd="8dp" android:paddingBottom="5dp" android:textColor="@color/text_primary" android:textSize="10sp" />
+            <ImageView android:id="@+id/feed_play" android:layout_width="42dp" android:layout_height="42dp" android:layout_gravity="center" android:background="@drawable/bg_player_control_button" android:contentDescription="@string/feed_play" android:padding="10dp" android:src="@drawable/ic_play" android:tint="@color/text_primary" />
+            <TextView android:id="@+id/feed_duration" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|end" android:layout_margin="10dp" android:background="@drawable/bg_badge" android:paddingStart="8dp" android:paddingTop="5dp" android:paddingEnd="8dp" android:paddingBottom="5dp" android:textColor="@color/text_primary" android:textSize="11sp" />
+        </ru.kwmwslsls.tsuyu.VideoSurface>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:padding="11dp">
+            <ImageView android:id="@+id/feed_avatar" android:layout_width="36dp" android:layout_height="36dp" android:background="@drawable/bg_poster_placeholder" android:clipToOutline="true" android:contentDescription="" android:scaleType="centerCrop" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/feed_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:textColor="@color/text_primary" android:textSize="14sp" />
+                <TextView android:id="@+id/feed_meta" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:ellipsize="end" android:maxLines="1" android:textColor="@color/text_secondary" android:textSize="11sp" />
+            </LinearLayout>
+            <ImageButton android:id="@+id/feed_more" android:layout_width="36dp" android:layout_height="40dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/feed_more" android:padding="7dp" android:src="@drawable/ic_more" android:tint="@color/text_secondary" />
+        </LinearLayout>
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

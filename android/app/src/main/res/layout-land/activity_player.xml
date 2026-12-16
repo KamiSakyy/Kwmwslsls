@@ -1,0 +1,98 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/player_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ink"
+    android:fitsSystemWindows="false"
+    android:orientation="horizontal">
+
+    <ru.kwmwslsls.tsuyu.VideoSurface
+        android:id="@+id/player_surface"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="0.64"
+        android:background="#000000"
+        app:tsuyuAspectRatio="1.7777778">
+
+        <androidx.media3.ui.PlayerView
+            android:id="@+id/media3_player_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:visibility="gone"
+            app:resize_mode="fit"
+            app:show_buffering="when_playing"
+            app:surface_type="texture_view"
+            app:use_controller="false" />
+
+        <ProgressBar
+            android:id="@+id/player_loading"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="center"
+            android:indeterminateTint="@color/vk_blue" />
+
+        <LinearLayout
+            android:id="@+id/direct_controls"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_player_controls"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:visibility="gone">
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="horizontal">
+                <TextView android:id="@+id/seek_back" android:layout_width="58dp" android:layout_height="54dp" android:background="@drawable/bg_player_control_button" android:clickable="true" android:contentDescription="@string/player_seek_back" android:focusable="true" android:gravity="center" android:stateListAnimator="@animator/press_scale" android:text="↶\n10" android:textColor="@color/text_primary" android:textSize="12sp" />
+                <TextView android:id="@+id/play_pause" android:layout_width="62dp" android:layout_height="62dp" android:layout_marginStart="24dp" android:layout_marginEnd="24dp" android:background="@drawable/bg_play_button" android:clickable="true" android:contentDescription="@string/player_pause" android:focusable="true" android:gravity="center" android:stateListAnimator="@animator/press_scale" android:text="Ⅱ" android:textColor="@color/text_primary" android:textSize="28sp" />
+                <TextView android:id="@+id/seek_forward" android:layout_width="58dp" android:layout_height="54dp" android:background="@drawable/bg_player_control_button" android:clickable="true" android:contentDescription="@string/player_seek_forward" android:focusable="true" android:gravity="center" android:stateListAnimator="@animator/press_scale" android:text="↷\n10" android:textColor="@color/text_primary" android:textSize="12sp" />
+            </LinearLayout>
+
+            <androidx.media3.ui.PlayerControlView
+                android:id="@+id/player_timeline"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="10dp"
+                app:controller_layout_id="@layout/tsuyu_timeline"
+                app:show_timeout="0" />
+        </LinearLayout>
+    </ru.kwmwslsls.tsuyu.VideoSurface>
+
+    <ScrollView
+        android:id="@+id/player_info_scroll"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="0.36"
+        android:fillViewport="true"
+        android:overScrollMode="never">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="24dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="60dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="16dp" android:paddingEnd="12dp">
+                <ImageButton android:id="@+id/player_back" android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/bg_icon_button" android:contentDescription="@string/player_back" android:padding="10dp" android:src="@drawable/ic_back" android:tint="@color/text_primary" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:id="@+id/player_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:textColor="@color/text_primary" android:textSize="14sp" />
+                    <TextView android:id="@+id/player_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                </LinearLayout>
+                <ImageButton android:id="@+id/player_fullscreen" android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/bg_icon_button" android:contentDescription="@string/player_fullscreen" android:padding="10dp" android:src="@drawable/ic_fullscreen" android:tint="@color/text_primary" />
+            </LinearLayout>
+
+            <TextView android:id="@+id/player_source_hint" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingBottom="8dp" android:textColor="@color/text_muted" android:textSize="11sp" />
+
+            <LinearLayout android:id="@+id/player_actions" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingStart="16dp" android:paddingTop="6dp" android:paddingEnd="16dp">
+                <com.google.android.material.button.MaterialButton android:id="@+id/player_voice" style="@style/Widget.Tsuyu.Button.Secondary" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:insetTop="0dp" android:insetBottom="0dp" android:minHeight="0dp" android:text="@string/player_voice" android:textSize="12sp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/player_quality" style="@style/Widget.Tsuyu.Button.Secondary" android:layout_width="0dp" android:layout_height="44dp" android:layout_marginStart="8dp" android:layout_weight="1" android:insetTop="0dp" android:insetBottom="0dp" android:minHeight="0dp" android:text="@string/player_quality" android:textSize="12sp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/player_download" style="@style/Widget.Tsuyu.Button.Secondary" android:layout_width="0dp" android:layout_height="44dp" android:layout_marginStart="8dp" android:layout_weight="1" android:insetTop="0dp" android:insetBottom="0dp" android:minHeight="0dp" android:text="@string/download_action" android:textSize="12sp" app:icon="@drawable/ic_download" app:iconGravity="textStart" app:iconPadding="4dp" app:iconSize="16dp" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton android:id="@+id/player_open_native" style="@style/Widget.Tsuyu.Button" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginStart="16dp" android:layout_marginTop="8dp" android:layout_marginEnd="16dp" android:insetTop="0dp" android:insetBottom="0dp" android:minHeight="0dp" android:text="@string/download_open_native" android:textSize="12sp" android:visibility="gone" app:icon="@drawable/ic_play" app:iconGravity="textStart" app:iconPadding="6dp" app:iconSize="18dp" />
+
+            <TextView android:id="@+id/player_episodes_heading" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium" android:paddingStart="18dp" android:paddingTop="22dp" android:paddingEnd="18dp" android:text="@string/player_episodes" android:textColor="@color/text_primary" android:textSize="17sp" />
+            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:overScrollMode="never" android:scrollbars="none">
+                <LinearLayout android:id="@+id/player_episode_chips" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingStart="16dp" android:paddingTop="12dp" android:paddingEnd="16dp" />
+            </HorizontalScrollView>
+
+            <TextView android:id="@+id/player_offline_note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="18dp" android:layout_marginTop="18dp" android:layout_marginEnd="18dp" android:background="@drawable/bg_note" android:padding="12dp" android:text="@string/offline_notice" android:textColor="@color/text_secondary" android:textSize="11sp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

@@ -1,5 +1,19 @@
-# Entry points are declared in the manifest; Media3 ships its own consumer rules.
-# Keep the download service discoverable by Android's service manager.
+# Android entry points and services: retain the constructors/fields Android can instantiate.
 -keep public class ru.kwmwslsls.tsuyu.TsuyuDownloadService extends androidx.media3.exoplayer.offline.DownloadService { *; }
+-keep public class ru.kwmwslsls.tsuyu.MainActivity extends androidx.appcompat.app.AppCompatActivity { *; }
+-keep public class ru.kwmwslsls.tsuyu.DetailActivity extends androidx.appcompat.app.AppCompatActivity { *; }
+-keep public class ru.kwmwslsls.tsuyu.PlayerActivity extends androidx.appcompat.app.AppCompatActivity { *; }
+-keep public class ru.kwmwslsls.tsuyu.RoomActivity extends androidx.appcompat.app.AppCompatActivity { *; }
 
-# The app uses platform org.json and no reflection-based serialization.
+# The WebView calls Java methods by name, including in release builds.
+-keepattributes *Annotation*
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+-keep public class ru.kwmwslsls.tsuyu.PlayerActivity$StreamBridge { public <methods>; }
+
+# XML LayoutInflater instantiates this custom view and its constructors.
+-keep public class ru.kwmwslsls.tsuyu.VideoSurface { public <init>(android.content.Context); public <init>(android.content.Context, android.util.AttributeSet); public <init>(android.content.Context, android.util.AttributeSet, int); }
+
+# Media3, Material, Glide and OkHttp provide their own consumer rules. Keep useful
+# crash stack traces without keeping entire application models or external libraries.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

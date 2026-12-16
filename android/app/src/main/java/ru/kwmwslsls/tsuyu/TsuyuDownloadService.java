@@ -15,7 +15,8 @@ public final class TsuyuDownloadService extends DownloadService {
     private static final int DONE_NOTIFICATION_ID = 812;
     private static final String CHANNEL_ID = "tsuyu_downloads";
     private static volatile DownloadNotificationHelper notificationHelper;
-    private static boolean downloadListenerRegistered;
+    private boolean downloadListenerRegistered;
+    private DownloadManager observedManager;
 
     public TsuyuDownloadService() {
         super(NOTIFICATION_ID, DEFAULT_FOREGROUND_NOTIFICATION_UPDATE_INTERVAL,
@@ -26,22 +27,27 @@ public final class TsuyuDownloadService extends DownloadService {
     protected synchronized DownloadManager getDownloadManager() {
         DownloadManager manager = DownloadCenter.manager(this);
         if (!downloadListenerRegistered) {
-            manager.addListener(new DownloadManager.Listener() {
-                @Override
-                public void onDownloadChanged(DownloadManager downloadManager, Download download, Exception finalException) {
-                    if (download.state != Download.STATE_COMPLETED && download.state != Download.STATE_FAILED) return;
-                    String title = DownloadCenter.savedTitle(download);
-                    Notification notification = download.state == Download.STATE_COMPLETED
-                            ? helper().buildDownloadCompletedNotification(
-                                    getApplicationContext(), R.drawable.ic_stat_download, null, title)
-                            : helper().buildDownloadFailedNotification(
-                                    getApplicationContext(), R.drawable.ic_stat_download, null, title);
-                    NotificationUtil.setNotification(getApplicationContext(), DONE_NOTIFICATION_ID, notification);
-                }
-            });
+            observedManager = manager;
+            manager.addListener(downloadListener);
             downloadListenerRegistered = true;
         }
         return manager;
+    }
+
+    private final DownloadManager.Listener downloadListener = new DownloadManager.Listener() {
+        @Override public void onDownloadChanged(DownloadManager downloadManager, Download download, Exception finalException) {
+            if (download.state != Download.STATE_COMPLETED && download.state != Download.STATE_FAILED) return;
+            String title = DownloadCenter.savedTitle(download);
+            Notification notification = download.state == Download.STATE_COMPLETED
+                    ? helper().buildDownloadCompletedNotification(getApplicationContext(), R.drawable.ic_stat_download, null, title)
+                    : helper().buildDownloadFailedNotification(getApplicationContext(), R.drawable.ic_stat_download, null, title);
+            NotificationUtil.setNotification(getApplicationContext(), DONE_NOTIFICATION_ID, notification);
+        }
+    };
+
+    @Override public void onDestroy() {
+        if (observedManager != null) observedManager.removeListener(downloadListener);
+        super.onDestroy();
     }
 
     @Override
@@ -58,7 +64,7 @@ public final class TsuyuDownloadService extends DownloadService {
     private DownloadNotificationHelper helper() {
         if (notificationHelper == null) {
             synchronized (TsuyuDownloadService.class) {
-                if (notificationHelper == null) notificationHelper = new DownloadNotificationHelper(this, CHANNEL_ID);
+                if (notificationHelper == null) notificationHelper = new DownloadNotificationHelper(getApplicationContext(), CHANNEL_ID);
             }
         }
         return notificationHelper;

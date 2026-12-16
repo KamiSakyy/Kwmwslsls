@@ -1,0 +1,5 @@
+<resources>
+    <dimen name="screen_padding">20dp</dimen>
+    <dimen name="nav_height">56dp</dimen>
+    <dimen name="hero_height">280dp</dimen>
+</resources>

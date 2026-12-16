@@ -1,0 +1,18 @@
+<resources>
+    <dimen name="screen_padding">16dp</dimen>
+    <dimen name="screen_padding_wide">20dp</dimen>
+    <dimen name="grid_gap">8dp</dimen>
+    <dimen name="grid_min_width">156dp</dimen>
+    <dimen name="feed_min_width">320dp</dimen>
+    <dimen name="card_radius">9dp</dimen>
+    <dimen name="card_padding">5dp</dimen>
+    <dimen name="nav_height">64dp</dimen>
+    <dimen name="nav_icon_size">21dp</dimen>
+    <dimen name="hero_height">300dp</dimen>
+    <dimen name="rail_card_width">142dp</dimen>
+    <dimen name="episode_card_width">138dp</dimen>
+    <dimen name="episode_card_height">88dp</dimen>
+    <dimen name="content_max_width">1200dp</dimen>
+    <integer name="catalog_max_columns">6</integer>
+    <integer name="feed_max_columns">3</integer>
+</resources>

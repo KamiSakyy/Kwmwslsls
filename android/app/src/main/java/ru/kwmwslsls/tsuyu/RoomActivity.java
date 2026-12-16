@@ -1,21 +1,22 @@
 package ru.kwmwslsls.tsuyu;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import org.json.JSONObject;
 
@@ -25,7 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Native lobby and chat for the watch-room endpoints in both reference sites. */
-public final class RoomActivity extends Activity {
+public final class RoomActivity extends AppCompatActivity {
     public static final String EXTRA_TITLE = "room_title_json";
     public static final String EXTRA_CODE = "room_code";
 
@@ -33,8 +34,11 @@ public final class RoomActivity extends Activity {
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final Runnable fallbackRefresh = new Runnable() {
         @Override public void run() {
-            if (!roomCode.isEmpty() && !isFinishing()) refreshRoom(false);
-            main.postDelayed(this, 12000);
+            if (!roomCode.isEmpty() && !isFinishing() && (stream == null || !stream.isRunning())) {
+                refreshRoom(false);
+                connectStream();
+            }
+            if (!roomCode.isEmpty()) main.postDelayed(this, 15000);
         }
     };
     private Title requestedTitle;
@@ -49,9 +53,6 @@ public final class RoomActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.BG);
-        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(true);
         try {
             String json = getIntent().getStringExtra(EXTRA_TITLE);
             if (json != null) requestedTitle = Title.fromJson(new JSONObject(json));
@@ -59,6 +60,7 @@ public final class RoomActivity extends Activity {
         roomCode = getIntent().getStringExtra(EXTRA_CODE);
         if (roomCode == null) roomCode = "";
         setContentView(buildPage());
+        Ui.edgeToEdge(this, page);
         if (UserStore.apiBase(this).isEmpty()) showApiPrompt();
         else if (!roomCode.trim().isEmpty()) openRoom(roomCode.trim());
         else renderLobby();
@@ -67,83 +69,42 @@ public final class RoomActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (!roomCode.isEmpty()) {
+            if (stream == null || !stream.isRunning()) connectStream();
             main.removeCallbacks(fallbackRefresh);
-            main.postDelayed(fallbackRefresh, 12000);
+            main.postDelayed(fallbackRefresh, 15000);
         }
     }
 
     @Override protected void onPause() {
         main.removeCallbacks(fallbackRefresh);
+        if (stream != null) { stream.close(); stream = null; }
         super.onPause();
     }
 
     @Override protected void onDestroy() {
-        main.removeCallbacks(fallbackRefresh);
+        main.removeCallbacksAndMessages(null);
         if (stream != null) stream.close();
         io.shutdownNow();
         super.onDestroy();
     }
 
     private View buildPage() {
-        page = Ui.column(this);
-        page.setBackgroundColor(Ui.BG);
-        LinearLayout header = Ui.row(this);
-        header.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        TextView back = Ui.text(this, "‹", 30, Ui.WHITE, false);
-        back.setGravity(Gravity.CENTER);
-        header.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 46)));
-        back.setOnClickListener(v -> finish());
-        LinearLayout titles = Ui.column(this);
-        TextView title = Ui.text(this, "Смотреть вместе", 16, Ui.WHITE, true);
-        TextView subtitle = Ui.text(this, "Комнаты и общий просмотр", 10, Ui.SECONDARY, false);
-        titles.addView(title);
-        LinearLayout.LayoutParams subtitleLp = new LinearLayout.LayoutParams(-1, -2);
-        subtitleLp.topMargin = Ui.dp(this, 3);
-        titles.addView(subtitle, subtitleLp);
-        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView refresh = Ui.text(this, "↻", 23, Ui.BLUE, true);
-        refresh.setGravity(Gravity.CENTER);
-        header.addView(refresh, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 44)));
-        refresh.setOnClickListener(v -> { if (roomCode.isEmpty()) loadRoomList(); else refreshRoom(true); });
-        page.addView(header);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(false);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        content = Ui.column(this);
-        content.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 18));
-        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        composer = Ui.row(this);
-        composer.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
-        composer.setBackground(Ui.strokeShape(Ui.SURFACE, 15, Ui.LINE, this));
-        messageInput = new EditText(this);
-        messageInput.setSingleLine(true);
-        messageInput.setTextSize(13);
-        messageInput.setTextColor(Ui.WHITE);
-        messageInput.setHintTextColor(Ui.MUTED);
-        messageInput.setHint("Сообщение в комнату…");
-        messageInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        messageInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        messageInput.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-        composer.addView(messageInput, new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1));
-        TextView send = Ui.button(this, "➤", true);
-        send.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        composer.addView(send);
-        send.setOnClickListener(v -> sendMessage());
+        page = (LinearLayout) LayoutInflater.from(this).inflate(R.layout.activity_room, null, false);
+        content = page.findViewById(R.id.room_content);
+        composer = page.findViewById(R.id.room_composer);
+        messageInput = page.findViewById(R.id.room_message);
+        page.findViewById(R.id.room_back).setOnClickListener(v -> { Ui.tap(v); finish(); });
+        page.findViewById(R.id.room_refresh).setOnClickListener(v -> { Ui.tap(v); if (roomCode.isEmpty()) loadRoomList(); else refreshRoom(true); });
+        page.findViewById(R.id.room_send).setOnClickListener(v -> { Ui.tap(v); sendMessage(); });
         messageInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) { sendMessage(); return true; }
             return false;
         });
-        composer.setVisibility(View.GONE);
-        LinearLayout.LayoutParams composerLp = new LinearLayout.LayoutParams(-1, -2);
-        composerLp.setMargins(Ui.dp(this, 12), 0, Ui.dp(this, 12), Ui.dp(this, 10));
-        page.addView(composer, composerLp);
         return page;
     }
 
     private void showApiPrompt() {
+        Ui.change(content);
         content.removeAllViews();
         addText(content, "Подключите сайт", 22, Ui.WHITE, true);
         addText(content, "Комнаты используют API сайта из архива. Укажите корневой HTTPS-адрес в профиле TSUYU, чтобы создавать комнаты и присоединяться по коду.", 13, Ui.SECONDARY, false).setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 16));
@@ -156,6 +117,7 @@ public final class RoomActivity extends Activity {
         roomCode = "";
         if (stream != null) { stream.close(); stream = null; }
         composer.setVisibility(View.GONE);
+        Ui.change(content);
         content.removeAllViews();
         addText(content, "Смотрите вместе", 22, Ui.WHITE, true);
         addText(content, requestedTitle == null ? "Создайте комнату для совместного просмотра или введите код приглашения." : "Выберите серию и откройте комнату для «" + requestedTitle.title + "». Делитесь кодом с друзьями.", 12, Ui.SECONDARY, false).setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 16));
@@ -220,7 +182,8 @@ public final class RoomActivity extends Activity {
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
                     lp.bottomMargin = Ui.dp(this, 8);
                     content.addView(card, lp);
-                    card.setOnClickListener(v -> openRoom(room.code));
+                    Ui.interactive(card);
+                    card.setOnClickListener(v -> { Ui.tap(v); openRoom(room.code); });
                 }
                 if (result.isEmpty()) addText(content, "Публичных комнат пока нет. Создайте первую и отправьте код.", 12, Ui.MUTED, false).setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 16));
             });
@@ -229,7 +192,6 @@ public final class RoomActivity extends Activity {
 
     private void createRoom() {
         if (requestedTitle == null) return;
-        TextView button = null;
         if (UserStore.apiBase(this).isEmpty()) { showApiPrompt(); return; }
         Ui.toast(this, "Создаём комнату…");
         io.execute(() -> {
@@ -246,7 +208,7 @@ public final class RoomActivity extends Activity {
             String message = error;
             main.post(() -> {
                 if (result == null || result.code.trim().isEmpty()) {
-                    new AlertDialog.Builder(this).setTitle("Комнату не удалось создать").setMessage(message)
+                    new MaterialAlertDialogBuilder(this).setTitle("Комнату не удалось создать").setMessage(message)
                             .setPositiveButton("ОК", null).show();
                     return;
                 }
@@ -260,18 +222,24 @@ public final class RoomActivity extends Activity {
         if (roomCode.isEmpty()) { renderLobby(); return; }
         composer.setVisibility(View.VISIBLE);
         refreshRoom(true);
+        connectStream();
+        main.removeCallbacks(fallbackRefresh);
+        main.postDelayed(fallbackRefresh, 15000);
+    }
+
+    private void connectStream() {
+        if (roomCode.isEmpty()) return;
         if (stream != null) stream.close();
         stream = SiteApiClient.openRoomStream(this, roomCode, event -> main.post(() -> {
             if (!roomCode.isEmpty() && !isFinishing()) refreshRoom(false);
         }));
-        main.removeCallbacks(fallbackRefresh);
-        main.postDelayed(fallbackRefresh, 12000);
     }
 
     private void refreshRoom(boolean showLoading) {
         if (roomCode.isEmpty()) return;
         final int generation = ++refreshGeneration;
         if (showLoading) {
+            Ui.change(content);
             content.removeAllViews();
             addText(content, "Подключаемся к комнате " + roomCode + "…", 14, Ui.SECONDARY, false);
         }
@@ -286,7 +254,8 @@ public final class RoomActivity extends Activity {
                 if (isFinishing() || generation != refreshGeneration || roomCode.isEmpty()) return;
                 if (result == null) {
                     if (showLoading) {
-                        content.removeAllViews();
+                        Ui.change(content);
+            content.removeAllViews();
                         addText(content, "Не удалось открыть комнату " + roomCode, 18, Ui.WHITE, true);
                         addText(content, message, 12, Ui.SECONDARY, false).setPadding(0, Ui.dp(this, 8), 0, 0);
                         TextView retry = Ui.button(this, "К списку комнат", false);
@@ -304,6 +273,7 @@ public final class RoomActivity extends Activity {
     }
 
     private void renderRoom() {
+        Ui.change(content);
         content.removeAllViews();
         LinearLayout banner = Ui.column(this);
         banner.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
