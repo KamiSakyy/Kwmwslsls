@@ -14,7 +14,7 @@
     <string name="home_title">Для вас</string>
     <string name="refresh_catalog">Обновить каталог</string>
     <string name="catalog_title">Каталог</string>
-    <string name="catalog_hint">Название, сериал или дорама</string>
+    <string name="catalog_hint">Фильм, сериал, аниме или дорама</string>
     <string name="catalog_empty">Пока пусто. Измените запрос или подключите API каталога в профиле.</string>
     <string name="catalog_loading">Ищем в каталоге…</string>
     <string name="downloads_title">Загрузки</string>

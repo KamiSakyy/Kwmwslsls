@@ -32,6 +32,10 @@
         <LinearLayout android:id="@+id/catalog_filters" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
     </HorizontalScrollView>
 
+    <HorizontalScrollView android:id="@+id/catalog_genre_scroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:overScrollMode="never" android:scrollbars="none" android:visibility="gone">
+        <LinearLayout android:id="@+id/catalog_genres" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="9dp" android:overScrollMode="never" android:scrollbars="none">
         <LinearLayout android:id="@+id/catalog_sorts" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
     </HorizontalScrollView>

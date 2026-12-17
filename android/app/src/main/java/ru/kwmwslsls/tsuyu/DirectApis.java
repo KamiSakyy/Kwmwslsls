@@ -238,7 +238,9 @@ public final class DirectApis {
     public static String buildEmbedUrl(String baseUrl, String balancerId, boolean isSeries, int season, int episode) {
         String normalized = normalizeHttps(baseUrl);
         if (normalized.isEmpty()) return "";
-        if (!isSeries || season <= 0 || episode <= 0) return normalized;
+        // A direct manifest/file is already episode-specific; appending player iframe parameters
+        // can corrupt signed CDN URLs and break native Media3 playback.
+        if (StreamUrl.isDirect(normalized) || !isSeries || season <= 0 || episode <= 0) return normalized;
         String id = sourceIdFromUrl(normalized, balancerId);
         try {
             URI uri = new URI(normalized);
@@ -383,6 +385,10 @@ public final class DirectApis {
             future.cancel(true);
             return fallback;
         }
+    }
+
+    private static <T> T awaitUntil(Future<T> future, long deadlineMs, T fallback) {
+        return await(future, Math.max(1L, deadlineMs - System.currentTimeMillis()), fallback);
     }
 
     @SuppressWarnings("unchecked")
@@ -1070,20 +1076,26 @@ public final class DirectApis {
             JSONObject seasonObj = seasonsObj == null ? null : seasonsObj.optJSONObject(String.valueOf(season));
             JSONObject episodesObj = seasonObj == null ? null : seasonObj.optJSONObject("episodes");
             JSONObject episodeObj = episodesObj == null ? null : episodesObj.optJSONObject(String.valueOf(episode));
+            if (episodeObj != null) {
+                appendAllohaDirectStreams(out, seenUrls, configWithoutPlayerChild(episodeObj, "translation"), 1,
+                        "Сезон " + season + " · серия " + episode);
+            }
             JSONObject trMap = episodeObj == null ? null : episodeObj.optJSONObject("translation");
             if (trMap != null) {
                 Iterator<String> keys = trMap.keys();
-                int idx = 1;
+                int translationIndex = 1;
                 while (keys.hasNext()) {
                     JSONObject tr = trMap.optJSONObject(keys.next());
                     if (tr == null) continue;
-                    String iframe = normalizeHttps(clean(tr, "iframe"));
-                    if (iframe.isEmpty() || !seenUrls.add(iframe)) continue;
                     String name = clean(tr, "translation", "name");
-                    if (name.isEmpty()) name = "Озвучка " + idx;
+                    if (name.isEmpty()) name = "Озвучка " + translationIndex;
+                    appendAllohaDirectStreams(out, seenUrls, tr.toString(), nextAllohaVariantId(out),
+                            "Сезон " + season + " · серия " + episode + " · " + name);
+                    String iframe = normalizeHttps(clean(tr, "iframe"));
+                    if (iframe.isEmpty() || !seenUrls.add(iframe)) { translationIndex++; continue; }
                     String quality = clean(tr, "quality");
                     Title.Variant v = new Title.Variant();
-                    v.id = idx++;
+                    v.id = nextAllohaVariantId(out);
                     v.source = "alloha";
                     v.title = "Alloha · " + name;
                     v.quality = quality.isEmpty() ? "HD" : quality;
@@ -1091,26 +1103,29 @@ public final class DirectApis {
                     v.url = iframe;
                     v.regionHint = "cis";
                     out.add(v);
+                    translationIndex++;
                 }
             } else if (seasonObj != null) {
                 String sIframe = normalizeHttps(clean(seasonObj, "iframe"));
                 if (!sIframe.isEmpty()) mainIframe = buildEmbedUrl(sIframe, "alloha", true, season, episode);
             }
         } else {
+            appendAllohaDirectStreams(out, seenUrls, configWithoutPlayerChild(data, "translation_iframe"), 1, "");
             JSONObject trMap = data.optJSONObject("translation_iframe");
             if (trMap != null) {
                 Iterator<String> keys = trMap.keys();
-                int idx = 1;
+                int translationIndex = 1;
                 while (keys.hasNext()) {
                     JSONObject tr = trMap.optJSONObject(keys.next());
                     if (tr == null) continue;
-                    String iframe = normalizeHttps(clean(tr, "iframe"));
-                    if (iframe.isEmpty() || !seenUrls.add(iframe)) continue;
                     String name = clean(tr, "name", "translation");
-                    if (name.isEmpty()) name = "Озвучка " + idx;
+                    if (name.isEmpty()) name = "Озвучка " + translationIndex;
+                    appendAllohaDirectStreams(out, seenUrls, tr.toString(), nextAllohaVariantId(out), name);
+                    String iframe = normalizeHttps(clean(tr, "iframe"));
+                    if (iframe.isEmpty() || !seenUrls.add(iframe)) { translationIndex++; continue; }
                     String quality = clean(tr, "quality");
                     Title.Variant v = new Title.Variant();
-                    v.id = idx++;
+                    v.id = nextAllohaVariantId(out);
                     v.source = "alloha";
                     v.title = "Alloha · " + name;
                     v.quality = quality.isEmpty() ? "HD" : quality;
@@ -1118,13 +1133,18 @@ public final class DirectApis {
                     v.url = iframe;
                     v.regionHint = "cis";
                     out.add(v);
+                    translationIndex++;
                 }
             }
         }
 
-        if (out.isEmpty() && !mainIframe.isEmpty()) {
+        boolean hasEmbedFallback = false;
+        for (Title.Variant variant : out) {
+            if (!StreamUrl.isDirect(variant.url)) { hasEmbedFallback = true; break; }
+        }
+        if (!hasEmbedFallback && !mainIframe.isEmpty() && seenUrls.add(mainIframe)) {
             Title.Variant v = new Title.Variant();
-            v.id = 1;
+            v.id = nextAllohaVariantId(out);
             v.source = "alloha";
             v.title = "Alloha";
             v.quality = "HD";
@@ -1136,6 +1156,44 @@ public final class DirectApis {
         return out;
     }
 
+    private static String configWithoutPlayerChild(JSONObject config, String childKey) {
+        if (config == null) return "";
+        try {
+            JSONObject copy = new JSONObject(config.toString());
+            copy.remove(childKey);
+            return copy.toString();
+        } catch (Exception ignored) {
+            return config.toString();
+        }
+    }
+
+    private static int nextAllohaVariantId(List<Title.Variant> variants) {
+        int next = 1;
+        if (variants == null) return next;
+        for (Title.Variant variant : variants) {
+            if (variant != null && variant.id >= next) next = variant.id + 1;
+        }
+        return next;
+    }
+
+    private static void appendAllohaDirectStreams(List<Title.Variant> target, Set<String> seenUrls,
+                                                   String config, int firstId, String episodeLabel) {
+        for (PlayerConfigParser.Source source : PlayerConfigParser.parse(config, "alloha", firstId)) {
+            if (source.url.isEmpty() || !seenUrls.add(source.url)) continue;
+            Title.Variant variant = new Title.Variant();
+            variant.id = source.id;
+            variant.source = "alloha";
+            String quality = source.quality.isEmpty() ? "" : " · " + source.quality;
+            String episode = episodeLabel == null || episodeLabel.isEmpty() ? "" : " · " + episodeLabel;
+            variant.title = "Alloha" + episode + quality + " · прямой поток";
+            variant.quality = source.quality;
+            variant.type = "direct";
+            variant.url = source.url;
+            variant.regionHint = "cis";
+            target.add(variant);
+        }
+    }
+
     // ------------------------------------------------------------ Unified 3-site orchestrators
 
     public static List<Title> fetchCatalog(String category, String sort) {
@@ -1143,17 +1201,19 @@ public final class DirectApis {
         Future<List<Title>> collapsFuture = submit(() ->
                 "anime".equals(cat) ? Collections.<Title>emptyList() : listCollaps(cat, sort, 30));
         Future<List<Title>> kodikFuture = submit(() -> {
-            try {
-                if ("all".equals(cat)) return KodikApi.latestDramas();
-                return KodikApi.category(cat, sort);
-            } catch (Exception ignored) {
-                return Collections.<Title>emptyList();
-            }
+            try { return KodikApi.category(cat, sort); }
+            catch (Exception ignored) { return Collections.<Title>emptyList(); }
         });
-        List<Title> collaps = await(collapsFuture, 8500, Collections.emptyList());
-        List<Title> kodik = await(kodikFuture, 8500, Collections.emptyList());
-        if ("dorama".equals(cat) || "anime".equals(cat)) return mergeTitles(kodik, collaps);
-        return mergeTitles(collaps, kodik);
+        Future<List<Title>> animeFuture = "all".equals(cat) ? submit(() -> {
+            try { return KodikApi.category("anime", sort); }
+            catch (Exception ignored) { return Collections.<Title>emptyList(); }
+        }) : null;
+        long deadlineMs = System.currentTimeMillis() + 8500L;
+        List<Title> collaps = awaitUntil(collapsFuture, deadlineMs, Collections.emptyList());
+        List<Title> kodik = awaitUntil(kodikFuture, deadlineMs, Collections.emptyList());
+        List<Title> anime = awaitUntil(animeFuture, deadlineMs, Collections.emptyList());
+        if ("dorama".equals(cat) || "anime".equals(cat)) return mergeTitles(kodik, collaps, anime);
+        return mergeTitles(collaps, kodik, anime);
     }
 
     public static List<Title> searchAll(String query) {

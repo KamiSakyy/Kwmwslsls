@@ -13,14 +13,17 @@ public final class StreamSniffer {
         public final String origin;
         public final String userAgent;
         public final String mime;
+        public final String quality;
 
-        Candidate(String url, StreamUrl.Kind kind, String referer, String origin, String userAgent, String mime) {
+        Candidate(String url, StreamUrl.Kind kind, String referer, String origin, String userAgent, String mime,
+                  String quality) {
             this.url = url;
             this.kind = kind;
             this.referer = referer;
             this.origin = origin;
             this.userAgent = userAgent;
             this.mime = mime == null || mime.trim().isEmpty() ? StreamUrl.mime(kind) : mime;
+            this.quality = quality == null ? "" : quality.trim();
         }
 
         public Map<String, String> headers() {
@@ -38,6 +41,11 @@ public final class StreamSniffer {
     private boolean drm;
 
     public synchronized boolean observe(String raw, String mime, Map<String, String> headers, String fallbackReferer) {
+        return observe(raw, mime, headers, fallbackReferer, "");
+    }
+
+    public synchronized boolean observe(String raw, String mime, Map<String, String> headers,
+                                        String fallbackReferer, String qualityHint) {
         String normalized = StreamUrl.normalize(raw);
         if (normalized.isEmpty()) return false;
         StreamUrl.Kind kind = StreamUrl.kind(normalized, mime);
@@ -52,14 +60,36 @@ public final class StreamSniffer {
         String referer = StreamUrl.referer(first(header(headers, "Referer"), fallbackReferer));
         String origin = StreamUrl.origin(first(header(headers, "Origin"), referer));
         String userAgent = header(headers, "User-Agent");
-        Candidate candidate = new Candidate(url, kind, referer, origin, userAgent, mime);
+        String quality = qualityHint == null || qualityHint.trim().isEmpty()
+                ? qualityFromUrl(url) : qualityHint.trim();
+        Candidate candidate = new Candidate(url, kind, referer, origin, userAgent, mime, quality);
         if (best != null && best.url.equals(url)) {
-            if (best.referer.isEmpty() && !referer.isEmpty()) best = candidate;
+            boolean betterQuality = PlayerConfigParser.qualityRank(candidate.quality)
+                    > PlayerConfigParser.qualityRank(best.quality);
+            boolean betterHeaders = best.referer.isEmpty() && !referer.isEmpty()
+                    || best.origin.isEmpty() && !origin.isEmpty()
+                    || best.userAgent.isEmpty() && !userAgent.isEmpty();
+            if (betterQuality || betterHeaders) {
+                String selectedQuality = betterQuality ? candidate.quality : best.quality;
+                best = new Candidate(url, kind, first(best.referer, referer), first(best.origin, origin),
+                        first(best.userAgent, userAgent), mime, selectedQuality);
+                return true;
+            }
             return false;
         }
-        if (best != null && StreamUrl.priority(best.url, best.kind) >= StreamUrl.priority(url, kind)) return false;
+        if (best != null && score(best) >= score(candidate)) return false;
         best = candidate;
         return true;
+    }
+
+    private static int score(Candidate candidate) {
+        return StreamUrl.priority(candidate.url, candidate.kind) * 1000
+                + PlayerConfigParser.qualityRank(candidate.quality);
+    }
+
+    private static String qualityFromUrl(String url) {
+        int rank = PlayerConfigParser.qualityRank(url);
+        return rank <= 0 ? "" : rank + "p";
     }
 
     public synchronized void unsupported(String type) {

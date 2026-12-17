@@ -37,6 +37,31 @@ public final class StreamSnifferTest {
         assertEquals("application/vnd.apple.mpegurl", sniffer.best().mime);
     }
 
+    @Test public void prefersHighestQualityVariantButKeepsMasterPlaylistFirst() {
+        StreamSniffer sniffer = new StreamSniffer();
+        assertTrue(sniffer.observe("https://cdn.example/720/index.m3u8", "", null, "", "720p"));
+        assertTrue(sniffer.observe("https://cdn.example/1080/index.m3u8", "", null, "", "1080p"));
+        assertEquals("https://cdn.example/1080/index.m3u8", sniffer.best().url);
+        assertEquals("1080p", sniffer.best().quality);
+        assertTrue(sniffer.observe("https://cdn.example/master.m3u8", "", null, ""));
+        assertEquals("https://cdn.example/master.m3u8", sniffer.best().url);
+    }
+
+    @Test public void duplicateCandidateCanUpgradeMissingRequestHeaders() {
+        StreamSniffer sniffer = new StreamSniffer();
+        String url = "https://cdn.example/master.m3u8";
+        assertTrue(sniffer.observe(url, "", null, ""));
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Referer", "https://player.example/embed");
+        headers.put("Origin", "https://player.example");
+        headers.put("User-Agent", "Test WebView");
+
+        assertTrue(sniffer.observe(url, "", headers, ""));
+        assertEquals("https://player.example/embed", sniffer.best().referer);
+        assertEquals("https://player.example", sniffer.best().origin);
+        assertEquals("Test WebView", sniffer.best().userAgent);
+    }
+
     @Test public void resetsDiagnosticsAndCandidateBetweenSources() {
         StreamSniffer sniffer = new StreamSniffer();
         sniffer.unsupported("blob");

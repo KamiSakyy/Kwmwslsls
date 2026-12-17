@@ -25,6 +25,9 @@ public final class DirectApiTest {
         assertEquals(
                 "https://api.atomics.ws/embed/movie/99",
                 DirectApis.buildEmbedUrl("https://api.atomics.ws/embed/movie/99", "collaps-atomics", false, 1, 1));
+        assertEquals(
+                "https://cdn.example/master.m3u8?token=a&expires=42",
+                DirectApis.buildEmbedUrl("https://cdn.example/master.m3u8?token=a&expires=42", "alloha", true, 2, 5));
     }
 
     @Test public void allowsKnownIframeHostsAndRejectsUnsafeUrls() {

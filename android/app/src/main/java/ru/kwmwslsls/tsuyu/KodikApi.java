@@ -60,22 +60,27 @@ public final class KodikApi {
 
     public static List<Title> category(String category, String sort) throws Exception {
         Map<String, String> params = new LinkedHashMap<>();
-        if ("anime".equals(category)) {
-            params.put("types", "anime-serial,anime-movie");
-        } else if ("film".equals(category)) {
-            params.put("types", "foreign-movie,multi-part-film");
-            params.put("camrip", "false");
-        } else if ("dorama".equals(category)) {
-            params.put("types", "foreign-serial");
+        String normalizedCategory = category == null ? "all" : category.toLowerCase(Locale.ROOT);
+        params.put("types", typesForCategory(normalizedCategory));
+        if ("film".equals(normalizedCategory)) params.put("camrip", "false");
+        if ("dorama".equals(normalizedCategory)) {
             params.put("countries", "Корея Южная,Китай,Япония,Таиланд,Тайвань");
-        } else {
-            params.put("types", "foreign-serial");
         }
         String kodikSort = "year".equals(sort) ? "year" : "popular".equals(sort) ? "updated_at" : "kinopoisk_rating";
         params.put("sort", kodikSort);
         params.put("order", "desc");
         params.put("limit", "60");
         return group(request("list", params, true).optJSONArray("results"));
+    }
+
+    static String typesForCategory(String category) {
+        String value = category == null ? "all" : category.toLowerCase(Locale.ROOT);
+        if ("anime".equals(value)) return "anime-serial,anime-movie";
+        if ("film".equals(value)) return "foreign-movie,russian-movie,multi-part-film";
+        if ("dorama".equals(value)) return "foreign-serial";
+        if ("series".equals(value)) return "foreign-serial,russian-serial,cartoon-serial";
+        return "foreign-serial,russian-serial,foreign-movie,russian-movie,multi-part-film,"
+                + "anime-serial,anime-movie,cartoon-serial,cartoon-movie";
     }
 
     public static List<Title> search(String query) throws Exception {

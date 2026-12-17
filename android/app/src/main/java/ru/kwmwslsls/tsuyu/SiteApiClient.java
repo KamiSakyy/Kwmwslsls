@@ -239,6 +239,7 @@ public final class SiteApiClient {
                 String sourceId = first(source.optString("id"), source.optString("type"), "other");
                 String sourceName = first(source.optString("name"), sourceId, "Источник " + (i + 1));
                 String sourceUrl = first(source.optString("iframeUrl"), source.optString("iframe_url"));
+                nextId = appendDirectStreamVariants(variants, configWithoutTranslations(source), sourceId, sourceName, nextId);
                 JSONArray translations = source.optJSONArray("translations");
                 if (translations == null || translations.length() == 0) {
                     addVariant(variants, nextId++, sourceName, source.optString("quality"),
@@ -250,6 +251,8 @@ public final class SiteApiClient {
                     if (translation == null) continue;
                     String name = first(translation.optString("name"), "Оригинал");
                     String url = first(translation.optString("iframeUrl"), translation.optString("iframe_url"), sourceUrl);
+                    nextId = appendDirectStreamVariants(variants, translation.toString(), sourceId,
+                            sourceName + " · " + name, nextId);
                     addVariant(variants, nextId++, sourceName + " · " + name,
                             first(translation.optString("quality"), source.optString("quality")),
                             DirectApis.buildEmbedUrl(url, sourceId, title.isSeries(), season, episode), sourceId);
@@ -269,13 +272,17 @@ public final class SiteApiClient {
                 JSONObject response = request(context, "GET", basePath + "&source=" + source, null);
                 String mainUrl = first(response.optString("iframeUrl"), response.optString("iframe_url"));
                 String label = first(response.optString("providerLabel"), "alloha".equals(source) ? "Alloha резерв" : "Collaps HD");
+                nextId = appendDirectStreamVariants(variants, configWithoutTranslations(response), source, label, nextId);
                 addVariant(variants, nextId++, label, title.quality, mainUrl, source);
                 JSONArray translations = response.optJSONArray("translations");
                 if (translations != null) {
                     for (int i = 0; i < translations.length(); i++) {
                         JSONObject translation = translations.optJSONObject(i);
                         if (translation == null) continue;
-                        addVariant(variants, nextId++, label + " · " + first(translation.optString("name"), "Озвучка"),
+                        String translationName = first(translation.optString("name"), "Озвучка");
+                        nextId = appendDirectStreamVariants(variants, translation.toString(), source,
+                                label + " · " + translationName, nextId);
+                        addVariant(variants, nextId++, label + " · " + translationName,
                                 translation.optString("quality"),
                                 first(translation.optString("iframeUrl"), mainUrl), source);
                     }
@@ -913,6 +920,38 @@ public final class SiteApiClient {
         variants.add(variant);
     }
 
+    private static String configWithoutTranslations(JSONObject config) {
+        if (config == null) return "";
+        try {
+            JSONObject copy = new JSONObject(config.toString());
+            copy.remove("translations");
+            return copy.toString();
+        } catch (Exception ignored) {
+            return config.toString();
+        }
+    }
+
+    private static int appendDirectStreamVariants(List<Title.Variant> variants, String config,
+                                                  String sourceId, String sourceLabel, int nextId) {
+        for (PlayerConfigParser.Source stream : PlayerConfigParser.parse(config, sourceId, nextId)) {
+            boolean exists = false;
+            for (Title.Variant current : variants) {
+                if (stream.url.equals(current.url)) { exists = true; break; }
+            }
+            if (exists) continue;
+            Title.Variant variant = new Title.Variant();
+            variant.id = nextId++;
+            variant.source = sourceId;
+            variant.title = sourceLabel + (stream.quality.isEmpty() ? " · прямой поток" : " · " + stream.quality);
+            variant.quality = stream.quality;
+            variant.type = "direct";
+            variant.url = stream.url;
+            variant.regionHint = "alloha".equalsIgnoreCase(sourceId) ? "cis" : "global";
+            variants.add(variant);
+        }
+        return nextId;
+    }
+
     private static void copyMissing(Title from, Title to) {
         if (to.id.trim().isEmpty()) to.id = from.id;
         if (to.kpId.trim().isEmpty()) to.kpId = from.kpId;
@@ -1096,9 +1135,7 @@ public final class SiteApiClient {
     }
 
     private static boolean categoryMatches(Title title, String category) {
-        if (title == null || category == null || category.isEmpty() || "all".equals(category)) return true;
-        if ("movie".equals(category)) category = "film";
-        return category.equals(title.category);
+        return CatalogFilter.matchesCategory(title, category);
     }
 
     private static String normalizeCategory(String category, String type) {

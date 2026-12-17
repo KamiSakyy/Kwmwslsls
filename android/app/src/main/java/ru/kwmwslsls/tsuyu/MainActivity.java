@@ -80,6 +80,8 @@ public final class MainActivity extends AppCompatActivity {
     private boolean catalogLoading;
     private RecyclerView catalogGrid;
     private TitleAdapter catalogAdapter;
+    private HorizontalScrollView catalogGenreScroll;
+    private LinearLayout catalogGenres;
     private TextView catalogStatus;
     private TextView catalogEmpty;
     private View catalogLoadingView;
@@ -239,6 +241,8 @@ public final class MainActivity extends AppCompatActivity {
         if (selectedTab != TAB_CATALOG) {
             catalogGrid = null;
             catalogAdapter = null;
+            catalogGenreScroll = null;
+            catalogGenres = null;
             catalogStatus = null;
             catalogEmpty = null;
             catalogLoadingView = null;
@@ -274,7 +278,10 @@ public final class MainActivity extends AppCompatActivity {
                 catalogLoading = false;
                 if (!merged.isEmpty()) catalog = merged;
                 if (selectedTab == TAB_HOME) renderHome();
-                else if (selectedTab == TAB_CATALOG && catalogGrid != null) populateCatalog(catalogSearchQuery);
+                else if (selectedTab == TAB_CATALOG && catalogGrid != null) {
+                    renderGenreFilters();
+                    populateCatalog(catalogSearchQuery);
+                }
                 if (showMessage) Ui.toast(this, receivedRemote
                         ? "Каталог обновлён · " + catalog.size() + " тайтлов"
                         : "Нет ответа от API · показан локальный каталог");
@@ -310,7 +317,10 @@ public final class MainActivity extends AppCompatActivity {
                 catalogLoading = false;
                 searchResults = merged;
                 catalog = DirectApis.mergeTitles(catalog, merged, local);
-                if (catalogGrid != null) populateCatalog(query);
+                if (catalogGrid != null) {
+                    renderGenreFilters();
+                    populateCatalog(query);
+                }
             });
         });
     }
@@ -351,29 +361,55 @@ public final class MainActivity extends AppCompatActivity {
             });
             filters.addView(chip, lp);
         }
+
         List<Title> visible = sortForHome(catalog);
+        boolean allFeed = "all".equals(homeFeedFilter);
         if ("dorama".equals(homeFeedFilter) || "series".equals(homeFeedFilter)
                 || "film".equals(homeFeedFilter) || "anime".equals(homeFeedFilter)) {
             visible = filterTitles(visible, homeFeedFilter);
+        } else if ("top".equals(homeFeedFilter)) {
+            visible = CatalogFilter.filter(visible, "all", "", "", "rating");
         }
-        if ("top".equals(homeFeedFilter)) visible.sort((a, b) -> Double.compare(b.rating, a.rating));
+
         List<Title> history = UserStore.history(this);
-        if ("all".equals(homeFeedFilter) && !history.isEmpty()) addSection(sections, "Продолжить просмотр", "История", history, true);
-        int columns = Ui.gridColumns(this, getResources().getDisplayMetrics().widthPixels - Ui.dimen(this, R.dimen.screen_padding) * 2,
-                1, getResources().getInteger(R.integer.feed_max_columns), R.dimen.feed_min_width);
-        feed.setColumnCount(columns);
-        int count = Math.min(36, visible.size());
-        for (int i = 0; i < count; i++) {
-            View card = createFeedCard(visible.get(i));
-            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-            lp.width = 0;
-            lp.height = -2;
-            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-            lp.setMargins(i % columns == 0 ? 0 : Ui.dp(this, 4), Ui.dp(this, 12), i % columns == columns - 1 ? 0 : Ui.dp(this, 4), 0);
-            feed.addView(card, lp);
+        if (allFeed) {
+            if (!visible.isEmpty()) sections.addView(buildHero(visible.get(0)));
+            if (!history.isEmpty()) addSection(sections, "Продолжить просмотр", "История", history, true);
+            String[][] rails = {
+                    {"film", "Популярные фильмы"},
+                    {"series", "Сериалы"},
+                    {"dorama", "Дорамы"},
+                    {"anime", "Аниме"}
+            };
+            for (String[] rail : rails) {
+                List<Title> items = "film".equals(rail[0])
+                        ? CatalogFilter.filter(visible, rail[0], "", "", "popular")
+                        : filterTitles(visible, rail[0]);
+                if (!items.isEmpty()) addSection(sections, rail[1], "Все", items, false, rail[0]);
+            }
+            feed.setVisibility(View.GONE);
+        } else {
+            feed.setVisibility(View.VISIBLE);
+            int columns = Ui.gridColumns(this,
+                    getResources().getDisplayMetrics().widthPixels - Ui.dimen(this, R.dimen.screen_padding) * 2,
+                    1, getResources().getInteger(R.integer.feed_max_columns), R.dimen.feed_min_width);
+            feed.setColumnCount(columns);
+            int count = Math.min(36, visible.size());
+            for (int i = 0; i < count; i++) {
+                View card = createFeedCard(visible.get(i));
+                GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+                lp.width = 0;
+                lp.height = -2;
+                lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+                lp.setMargins(i % columns == 0 ? 0 : Ui.dp(this, 4), Ui.dp(this, 12),
+                        i % columns == columns - 1 ? 0 : Ui.dp(this, 4), 0);
+                feed.addView(card, lp);
+            }
         }
-        if (visible.isEmpty()) status.setText(catalogLoading ? "Синхронизируем каталог…" : "Пока нет тайтлов. Проверьте API в профиле.");
-        else status.setText(catalogLoading ? "Обновляем каталог…" : "");
+        if (visible.isEmpty()) status.setText(catalogLoading
+                ? "Синхронизируем каталог…" : "Пока нет тайтлов. Проверьте API в профиле.");
+        else if (catalogLoading) status.setText("Обновляем каталог…");
+        else status.setText(allFeed ? "Коллекция фильмов, сериалов, дорам и аниме" : "");
         Ui.swap(screenContainer, scroll);
     }
 
@@ -411,18 +447,11 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private List<Title> filterTitles(List<Title> source, String category) {
-        List<Title> out = new ArrayList<>();
-        for (Title item : source) if (categoryMatches(item, category)) out.add(item);
-        return out;
+        return CatalogFilter.filter(source, category, "", "", "rating");
     }
 
     private boolean categoryMatches(Title item, String category) {
-        if (item == null || "all".equals(category)) return true;
-        if ("series".equals(category)) return "series".equals(item.category);
-        if ("film".equals(category)) return "film".equals(item.category);
-        if ("anime".equals(category)) return "anime".equals(item.category);
-        if ("dorama".equals(category)) return "dorama".equals(item.category);
-        return true;
+        return CatalogFilter.matchesCategory(item, category);
     }
 
     private View buildHero(Title title) {
@@ -472,7 +501,13 @@ public final class MainActivity extends AppCompatActivity {
         return hero;
     }
 
-    private void addSection(LinearLayout body, String title, String action, List<Title> items, boolean continueWatching) {
+    private void addSection(LinearLayout body, String title, String action, List<Title> items,
+                            boolean continueWatching) {
+        addSection(body, title, action, items, continueWatching, "all");
+    }
+
+    private void addSection(LinearLayout body, String title, String action, List<Title> items,
+                            boolean continueWatching, String catalogCategory) {
         if (items == null || items.isEmpty()) return;
         LinearLayout header = Ui.row(this);
         TextView section = Ui.sectionTitle(this, title);
@@ -481,7 +516,18 @@ public final class MainActivity extends AppCompatActivity {
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
         TextView seeAll = Ui.text(this, action + "  ›", 11, Ui.BLUE, true);
         seeAll.setPadding(Ui.dp(this, 6), Ui.dp(this, 14), 0, Ui.dp(this, 10));
-        seeAll.setOnClickListener(v -> setTab(TAB_CATALOG));
+        seeAll.setOnClickListener(v -> {
+            categoryFilter = catalogCategory == null ? "all" : catalogCategory;
+            genreFilter = "";
+            catalogSearchQuery = "";
+            searchResults = null;
+            if (selectedTab == TAB_CATALOG) {
+                renderCatalog();
+                refreshCatalogue(categoryFilter, false);
+            } else {
+                setTab(TAB_CATALOG);
+            }
+        });
         header.addView(seeAll);
         body.addView(header);
 
@@ -543,6 +589,7 @@ public final class MainActivity extends AppCompatActivity {
             chip.setOnClickListener(v -> {
                 Ui.tap(v);
                 categoryFilter = filter[0];
+                genreFilter = "";
                 String q = input.getText().toString().trim();
                 renderCatalog(q);
                 if (q.isEmpty()) refreshCatalogue(categoryFilter, false); else searchRemote(q, categoryFilter);
@@ -564,6 +611,9 @@ public final class MainActivity extends AppCompatActivity {
             });
             sortRow.addView(chip, lp);
         }
+        catalogGenreScroll = root.findViewById(R.id.catalog_genre_scroll);
+        catalogGenres = root.findViewById(R.id.catalog_genres);
+        renderGenreFilters();
         catalogStatus = root.findViewById(R.id.catalog_status);
         catalogLoadingView = root.findViewById(R.id.catalog_loading);
         catalogGrid = root.findViewById(R.id.catalog_grid);
@@ -607,6 +657,46 @@ public final class MainActivity extends AppCompatActivity {
         Ui.swap(screenContainer, root);
     }
 
+    private void renderGenreFilters() {
+        if (catalogGenreScroll == null || catalogGenres == null) return;
+        catalogGenres.removeAllViews();
+        List<Title> source = catalog;
+        if (searchResults != null && !searchResults.isEmpty()) source = DirectApis.mergeTitles(catalog, searchResults);
+        List<String> genres = CatalogFilter.genres(source, categoryFilter);
+        if (genres.isEmpty()) {
+            genreFilter = "";
+            catalogGenreScroll.setVisibility(View.GONE);
+            return;
+        }
+        catalogGenreScroll.setVisibility(View.VISIBLE);
+        if (!genreFilter.isEmpty()) {
+            boolean found = false;
+            for (String genre : genres) if (genre.equalsIgnoreCase(genreFilter)) { found = true; break; }
+            if (!found) genreFilter = "";
+        }
+        addGenreChip("Все жанры", "");
+        int shown = 0;
+        for (String genre : genres) {
+            if (shown++ >= 14 && !genre.equalsIgnoreCase(genreFilter)) continue;
+            addGenreChip(genre, genre);
+        }
+    }
+
+    private void addGenreChip(String label, String value) {
+        TextView chip = Ui.chip(this, label, genreFilter.equalsIgnoreCase(value));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = Ui.dp(this, 7);
+        chip.setOnClickListener(v -> {
+            Ui.tap(v);
+            genreFilter = genreFilter.equalsIgnoreCase(value) ? "" : value;
+            String query = searchInput == null ? catalogSearchQuery : searchInput.getText().toString().trim();
+            renderCatalog(query);
+            if (query.length() >= 2) searchRemote(query, categoryFilter);
+            else refreshCatalogue(categoryFilter, false);
+        });
+        catalogGenres.addView(chip, lp);
+    }
+
     private void configureGrid(RecyclerView grid) {
         int available = grid.getWidth() > 0 ? grid.getWidth() : getResources().getDisplayMetrics().widthPixels - Ui.dimen(this, R.dimen.screen_padding) * 2;
         int columns = Ui.gridColumns(this, available, 2, getResources().getInteger(R.integer.catalog_max_columns), R.dimen.grid_min_width);
@@ -625,10 +715,7 @@ public final class MainActivity extends AppCompatActivity {
         String q = query == null ? "" : query.trim();
         List<Title> filtered;
         if (!q.isEmpty() && searchResults != null) {
-            filtered = new ArrayList<>();
-            for (Title item : searchResults) {
-                if (categoryMatches(item, categoryFilter)) filtered.add(item);
-            }
+            filtered = CatalogFilter.filter(searchResults, categoryFilter, genreFilter, q, catalogSort);
         } else {
             filtered = filterAndSearch(catalog, categoryFilter, q);
         }
@@ -639,10 +726,13 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private String resultLabel(String query, int count) {
+        String label;
         if (query != null && !query.trim().isEmpty()) {
-            return "Найдено по 3 источникам (Kinobox · Collaps · Kodik): " + count;
+            label = "Найдено по 3 источникам (Kinobox · Collaps · Kodik): " + count;
+        } else {
+            label = "Подборка · " + count + " тайтлов";
         }
-        return "Подборка · " + count + " тайтлов";
+        return genreFilter.isEmpty() ? label : label + " · " + genreFilter;
     }
 
     private int countFiltered(List<Title> list, String category) {
@@ -652,18 +742,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private List<Title> filterAndSearch(List<Title> source, String category, String query) {
-        List<Title> out = new ArrayList<>();
-        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        for (Title item : source) {
-            if (!categoryMatches(item, category)) continue;
-            if (!q.isEmpty() && !item.title.toLowerCase(Locale.ROOT).contains(q)
-                    && !item.originalTitle.toLowerCase(Locale.ROOT).contains(q)) continue;
-            out.add(item);
-        }
-        if ("year".equals(catalogSort)) out.sort((a, b) -> Integer.compare(b.year, a.year));
-        else if ("rating".equals(catalogSort)) out.sort((a, b) -> Double.compare(b.rating, a.rating));
-        else out.sort((a, b) -> Integer.compare(b.likesCount, a.likesCount));
-        return out;
+        return CatalogFilter.filter(source, category, genreFilter, query, catalogSort);
     }
 
     private void renderClips() {

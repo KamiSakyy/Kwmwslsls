@@ -740,6 +740,11 @@ public final class PlayerActivity extends AppCompatActivity {
     }
 
     private void observeStream(String raw, String mime, Map<String, String> headers, String fallback, int generation) {
+        observeStream(raw, mime, headers, fallback, "", generation);
+    }
+
+    private void observeStream(String raw, String mime, Map<String, String> headers,
+                               String fallback, String quality, int generation) {
         if (generation != webGeneration || isFinishing() || isDestroyed()) return;
         String normalized = StreamUrl.normalize(raw);
         if (normalized.isEmpty()) { if (raw != null && raw.startsWith("blob:")) main.post(() -> handleUnsupported("blob", generation)); return; }
@@ -753,11 +758,13 @@ public final class PlayerActivity extends AppCompatActivity {
             if (generation != webGeneration || isFinishing() || isDestroyed()) return;
             Map<String, String> safe = headers == null ? new LinkedHashMap<>() : new LinkedHashMap<>(headers);
             if (StreamSniffer.header(safe, "User-Agent").isEmpty() && webView != null) safe.put("User-Agent", webView.getSettings().getUserAgentString());
-            boolean changed = sniffer.observe(normalized, mime, safe, fallback == null ? sourceUrl : fallback);
+            boolean changed = sniffer.observe(normalized, mime, safe, fallback == null ? sourceUrl : fallback, quality);
             if (changed) {
                 StreamSniffer.Candidate candidate = sniffer.best();
                 DownloadCenter.registerHeaders(candidate.url, candidate.headers());
-                sourceHint.setText(getString(R.string.download_detected));
+                String detected = getString(R.string.download_detected);
+                if (!candidate.quality.isEmpty()) detected += " · " + candidate.quality;
+                sourceHint.setText(detected);
                 if (nativeButton != null) Ui.reveal(nativeButton);
                 setDownloadState();
             }
@@ -822,7 +829,8 @@ public final class PlayerActivity extends AppCompatActivity {
             headers.put("Referer", data.optString("referer", ""));
             headers.put("Origin", data.optString("origin", ""));
             if (webView != null) headers.put("User-Agent", webView.getSettings().getUserAgentString());
-            observeStream(data.optString("url", ""), data.optString("mime", ""), headers, data.optString("referer", sourceUrl), generation);
+            observeStream(data.optString("url", ""), data.optString("mime", ""), headers,
+                    data.optString("referer", sourceUrl), data.optString("quality", ""), generation);
         } catch (Exception ignored) { }
     }
 
@@ -1145,6 +1153,17 @@ public final class PlayerActivity extends AppCompatActivity {
         }
     }
 
+    private static String variantLabel(Title.Variant variant) {
+        if (variant == null) return "Источник";
+        String label = variant.title == null ? "" : variant.title.trim();
+        String quality = variant.quality == null ? "" : variant.quality.trim();
+        if (label.isEmpty()) label = "Источник";
+        if (!quality.isEmpty() && !label.toLowerCase(Locale.ROOT).contains(quality.toLowerCase(Locale.ROOT))) {
+            label += " · " + quality;
+        }
+        return label;
+    }
+
     private void showSourceOptions(String titleText) {
         if (!alive()) return;
         List<String> labels = new ArrayList<>();
@@ -1155,7 +1174,7 @@ public final class PlayerActivity extends AppCompatActivity {
             if (v.url == null || v.url.trim().isEmpty()) continue;
             String built = DirectApis.buildEmbedUrl(v.url, v.source, title.isSeries(), season, episode);
             if (built.isEmpty() || !seen.add(built)) continue;
-            String label = v.title + (v.quality.trim().isEmpty() ? "" : " · " + v.quality);
+            String label = variantLabel(v);
             if (built.equals(sourceUrl) || built.equals(lastEmbedUrl)) label = "✓  " + label;
             labels.add(label);
             urls.add(built);
@@ -1175,7 +1194,7 @@ public final class PlayerActivity extends AppCompatActivity {
             if (v.url == null || v.url.trim().isEmpty()) continue;
             String built = DirectApis.buildEmbedUrl(v.url, v.source, title.isSeries(), season, episode);
             if (built.isEmpty() || !seen.add(built)) continue;
-            labels.add(v.title + (v.quality.trim().isEmpty() ? "" : " · " + v.quality));
+            labels.add(variantLabel(v));
             urls.add(built);
             cutIds.add("kodik".equals(v.source) ? v.id : -1);
         }
@@ -1467,7 +1486,11 @@ public final class PlayerActivity extends AppCompatActivity {
                 nativeButton.setVisibility(View.GONE);
             }
         }
-        if (!isDirect && candidate != null && !sniffer.hasDrm()) sourceHint.setText(getString(R.string.download_detected));
+        if (!isDirect && candidate != null && !sniffer.hasDrm()) {
+            String detected = getString(R.string.download_detected);
+            if (!candidate.quality.isEmpty()) detected += " · " + candidate.quality;
+            sourceHint.setText(detected);
+        }
     }
 
     private void openNative() {
@@ -1479,7 +1502,11 @@ public final class PlayerActivity extends AppCompatActivity {
         }
         DownloadCenter.registerHeaders(candidate.url, candidate.headers());
         DownloadCenter.setActiveSessionHeaders(candidate.headers());
-        loadSource(candidate.url, sourceName, true, candidate.mime);
+        String label = sourceName;
+        if (!candidate.quality.isEmpty() && !label.toLowerCase(Locale.ROOT).contains(candidate.quality.toLowerCase(Locale.ROOT))) {
+            label += " · " + candidate.quality;
+        }
+        loadSource(candidate.url, label, true, candidate.mime);
     }
 
     private void enterFullscreen() {
