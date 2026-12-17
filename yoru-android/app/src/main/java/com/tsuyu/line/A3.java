@@ -41,7 +41,7 @@ public final class A3 extends AppCompatActivity {
     private TextView state;
     private int generation,downloadsGeneration;
     private boolean loaded,episodesLoaded,favoriteCached;
-    private String bucketCached="",relatedFilter="";
+    private String bucketCached="",relatedFilter="";private int selectedSeasonFilter=SeasonEpisodes.ALL_SEASONS;
     private JSONObject progressCached=new JSONObject();
     private HashMap<String,androidx.media3.exoplayer.offline.Download> completed=new HashMap<>();
     private Future<?> detailFuture,downloadFuture;
@@ -506,6 +506,51 @@ public final class A3 extends AppCompatActivity {
         return lp;
     }
 
+    private List<Integer> episodeSeasons(){
+        if(!LiveActionCatalog.isSource(anime))return Collections.emptyList();
+        int category=LiveActionCatalog.categoryOfAnime(anime);
+        if(category!=LiveActionCatalog.SERIES&&category!=LiveActionCatalog.DORAMAS)return Collections.emptyList();
+        return SeasonEpisodes.seasons(anime.episodeList);
+    }
+
+    private void chooseEpisodeSeason(int season){
+        if(selectedSeasonFilter==season)return;
+        selectedSeasonFilter=season;
+        renderSeasonSelector();
+        if(episodeAdapter!=null)episodeAdapter.updateRows();
+    }
+
+    private void bindSeasonChips(LinearLayout row,List<Integer> seasons,int selected,java.util.function.IntConsumer onSelect){
+        row.removeAllViews();
+        addSeasonChip(row,SeasonEpisodes.ALL_SEASONS,selected,onSelect);
+        for(int season:seasons)addSeasonChip(row,season,selected,onSelect);
+    }
+
+    private void addSeasonChip(LinearLayout row,int season,int selected,java.util.function.IntConsumer onSelect){
+        TextView chip=Ui.chip(this,SeasonEpisodes.seasonLabel(season),selected==season,()->onSelect.accept(season));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
+        lp.rightMargin=Ui.dp(this,7);
+        row.addView(chip,lp);
+    }
+
+    private void renderSeasonSelector(){
+        if(vb==null)return;
+        List<Integer> seasons=episodeSeasons();
+        LinearLayout row=vb.detailsSeasonRow;
+        row.removeAllViews();
+        if(seasons.isEmpty()){
+            vb.detailsSeasonScroll.setVisibility(View.GONE);
+            selectedSeasonFilter=SeasonEpisodes.ALL_SEASONS;
+            TsuyuChrome.bindSectionHeader(vb.secEpisodes,"Серии","Все серии >",this::showAllEpisodesDialog);
+            return;
+        }
+        if(selectedSeasonFilter!=SeasonEpisodes.ALL_SEASONS&&!seasons.contains(selectedSeasonFilter))selectedSeasonFilter=SeasonEpisodes.ALL_SEASONS;
+        vb.detailsSeasonScroll.setVisibility(View.VISIBLE);
+        bindSeasonChips(row,seasons,selectedSeasonFilter,this::chooseEpisodeSeason);
+        String heading=selectedSeasonFilter==SeasonEpisodes.ALL_SEASONS?"Серии · все сезоны":"Сезон "+selectedSeasonFilter+" · серии";
+        TsuyuChrome.bindSectionHeader(vb.secEpisodes,heading,"Все серии >",this::showAllEpisodesDialog);
+    }
+
     private void showAllEpisodesDialog(){
         if(anime==null||anime.episodeList.isEmpty()){
             Ui.toast(this,"Список серий ещё загружается");
@@ -519,10 +564,48 @@ public final class A3 extends AppCompatActivity {
         col.addView(tools);
         Ui.space(col,10);
 
+        List<Integer> seasons=episodeSeasons();
+        final int[] dialogSeason={selectedSeasonFilter};
+        final LinearLayout[] listHolder={null};
+        if(!seasons.isEmpty()){
+            HorizontalScrollView seasonScroll=new HorizontalScrollView(this);
+            seasonScroll.setHorizontalScrollBarEnabled(false);
+            seasonScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            LinearLayout seasonRow=Ui.row(this);
+            final java.util.function.IntConsumer[] chooseDialogSeason=new java.util.function.IntConsumer[1];
+            chooseDialogSeason[0]=season->{
+                dialogSeason[0]=season;
+                chooseEpisodeSeason(season);
+                bindSeasonChips(seasonRow,seasons,dialogSeason[0],chooseDialogSeason[0]);
+                renderAllEpisodeRows(listHolder[0],dialogSeason[0],ref);
+            };
+            bindSeasonChips(seasonRow,seasons,dialogSeason[0],chooseDialogSeason[0]);
+            seasonScroll.addView(seasonRow);
+            col.addView(seasonScroll,new LinearLayout.LayoutParams(-1,-2));
+            Ui.space(col,10);
+        }
+
         ScrollView sc=new ScrollView(this);
         sc.setVerticalScrollBarEnabled(false);
         LinearLayout list=Ui.column(this);
-        for(Anime.Episode ep:anime.episodeList){
+        listHolder[0]=list;
+        renderAllEpisodeRows(list,dialogSeason[0],ref);
+        sc.addView(list);
+        int visibleCount=anime.episodeList.size();
+        col.addView(sc,new LinearLayout.LayoutParams(-1,Math.min(Ui.dp(this,460),Ui.dp(this,Math.max(120,visibleCount*62)))));
+        String sheetTitle=seasons.isEmpty()?"Все серии ("+anime.episodeList.size()+")":"Серии · выберите сезон";
+        ref[0]=TsuyuChrome.showBottomSheet(this,sheetTitle,col);
+    }
+
+    private void renderAllEpisodeRows(LinearLayout list,int season,Dialog[] ref){
+        if(list==null||anime==null)return;
+        list.removeAllViews();
+        List<Anime.Episode> episodes=SeasonEpisodes.inSeason(anime.episodeList,season);
+        if(episodes.isEmpty()){
+            list.addView(Ui.text(this,"В этом сезоне пока нет доступных серий",12,TsuyuTheme.MUTED,false));
+            return;
+        }
+        for(Anime.Episode ep:episodes){
             if(ep==null)continue;
             boolean future=futureEpisode(ep);
             boolean current=Math.abs(progressCached.optDouble("episode",-9999)-ep.number)<0.001;
@@ -534,8 +617,7 @@ public final class A3 extends AppCompatActivity {
                     ?TsuyuTheme.box(this,TsuyuTheme.accentSoft(Ui.PURPLE),TsuyuTheme.accentBorder(Ui.PURPLE),12,1f)
                     :TsuyuTheme.box(this,TsuyuTheme.CARD,TsuyuTheme.LINE,12,0.7f));
             LinearLayout info=Ui.column(this);
-            String name=App.app().store.spoilerSafe()?"":ep.name;
-            String title=(current?"▶ ":"")+"Серия "+Ui.number(ep.number)+(name.isEmpty()?"":" · "+name);
+            String title=(current?"▶ ":"")+SeasonEpisodes.episodeLabel(ep,App.app().store.spoilerSafe());
             TextView tv=Ui.text(this,title,13,current?TsuyuTheme.accentLink(Ui.PURPLE):TsuyuTheme.TEXT,true);
             tv.setMaxLines(1);
             tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -568,9 +650,6 @@ public final class A3 extends AppCompatActivity {
             list.addView(row,new LinearLayout.LayoutParams(-1,-2));
             Ui.space(list,7);
         }
-        sc.addView(list);
-        col.addView(sc,new LinearLayout.LayoutParams(-1,Math.min(Ui.dp(this,460),Ui.dp(this,Math.max(120,anime.episodeList.size()*62)))));
-        ref[0]=TsuyuChrome.showBottomSheet(this,"Все серии ("+anime.episodeList.size()+")",col);
     }
 
     private void render(){
@@ -671,6 +750,7 @@ public final class A3 extends AppCompatActivity {
             progressHistoryText.setVisibility(View.GONE);
         }
 
+        renderSeasonSelector();
         boolean hasEpisodes=!anime.episodeList.isEmpty();
         boolean showSkeleton=!hasEpisodes&&!loaded;
         if(hasEpisodes||showSkeleton){
@@ -967,7 +1047,9 @@ public final class A3 extends AppCompatActivity {
                 final boolean oldSkel=skeleton;
                 final ArrayList<Anime.Episode> next=new ArrayList<>();
                 if(!showSkeleton&&anime!=null&&anime.episodeList!=null){
-                    for(Anime.Episode ep:anime.episodeList){
+                    List<Anime.Episode> source=LiveActionCatalog.isSource(anime)
+                            ?SeasonEpisodes.inSeason(anime.episodeList,selectedSeasonFilter):anime.episodeList;
+                    for(Anime.Episode ep:source){
                         if(ep!=null)next.add(ep);
                     }
                 }
@@ -1050,7 +1132,9 @@ public final class A3 extends AppCompatActivity {
             b.epCard.setStrokeColor(current?accent:0x22ffffff);
             b.epCard.setStrokeWidth(Ui.dp(A3.this,current?2.2f:0.8f));
             b.epActiveTint.setVisibility(current?View.VISIBLE:View.GONE);
-            b.epNumber.setText(Ui.number(ep.number));
+            b.epNumber.setText(LiveActionCatalog.isSource(anime)&&SeasonEpisodes.seasonOf(ep)>0
+                    ?SeasonEpisodes.compactLabel(ep,selectedSeasonFilter==SeasonEpisodes.ALL_SEASONS):Ui.number(ep.number));
+            b.epNumber.setContentDescription(SeasonEpisodes.episodeLabel(ep,App.app().store.spoilerSafe()));
             b.epNumber.setAlpha(future?0.55f:1f);
             b.epDoneDot.setVisibility(done?View.VISIBLE:View.GONE);
             b.epDoneDot.setBackgroundTintList(ColorStateList.valueOf(accent));

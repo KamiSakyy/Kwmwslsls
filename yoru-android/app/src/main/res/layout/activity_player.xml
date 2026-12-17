@@ -27,6 +27,9 @@
                 <LinearLayout android:id="@+id/player_quick_row" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"/>
             </HorizontalScrollView>
             <include android:id="@+id/player_sec_episodes" layout="@layout/view_section_header" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="@dimen/section_pad_h" android:layout_marginTop="18dp" android:layout_marginEnd="@dimen/section_pad_h"/>
+            <HorizontalScrollView android:id="@+id/player_season_scroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:clipToPadding="false" android:overScrollMode="never" android:paddingStart="@dimen/section_pad_h" android:paddingEnd="@dimen/section_pad_h" android:scrollbars="none" android:visibility="gone">
+                <LinearLayout android:id="@+id/player_season_row" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"/>
+            </HorizontalScrollView>
             <androidx.recyclerview.widget.RecyclerView android:id="@+id/player_ep_rv" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:clipToPadding="false" android:nestedScrollingEnabled="false" android:overScrollMode="never" android:paddingStart="@dimen/section_pad_h" android:paddingEnd="@dimen/section_pad_h"/>
             <LinearLayout android:id="@+id/player_selectors" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="vertical" android:padding="12dp" android:visibility="gone"/>
             <LinearLayout android:id="@+id/player_next_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:orientation="vertical" android:paddingHorizontal="@dimen/section_pad_h"/>
