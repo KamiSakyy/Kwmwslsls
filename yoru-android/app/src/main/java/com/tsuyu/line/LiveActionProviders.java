@@ -334,7 +334,7 @@ final class LiveActionProviders {
         JSONObject external = raw.optJSONObject("externalIds");
         if (anime.imdbId.isEmpty() && external != null) anime.imdbId = LiveActionCatalog.normalizeImdbId(external.optString("imdb", ""));
         anime.title = title;
-        anime.original = clean(original);
+        anime.original = clean(original, "");
         anime.alias = anime.imdbId.isEmpty() ? "" : "imdb:" + anime.imdbId;
         anime.type = categoryName(category);
         anime.year = raw.optInt("year", 0);
