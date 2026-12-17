@@ -56,6 +56,7 @@ public final class SearchCatalogView extends LinearLayout {
     private int page = 0;
     private boolean hasMore = true;
     private boolean loading = false;
+    private String loadError = "";
     private int generation = 0;
     private Runnable debounce;
     private Future<?> task;
@@ -310,6 +311,7 @@ public final class SearchCatalogView extends LinearLayout {
         if (reset) {
             page = 0;
             hasMore = true;
+            loadError = "";
             if (task != null) task.cancel(true);
         }
         if (!hasMore) {
@@ -333,6 +335,7 @@ public final class SearchCatalogView extends LinearLayout {
                 App.app().main.post(() -> {
                     if (gen != generation || activity.isFinishing()) return;
                     loading = false;
+                    loadError = "";
                     b.searchSwipe.setRefreshing(false);
                     page = nextPage;
                     hasMore = more;
@@ -353,6 +356,8 @@ public final class SearchCatalogView extends LinearLayout {
                 App.app().main.post(() -> {
                     if (gen != generation || activity.isFinishing()) return;
                     loading = false;
+                    hasMore = false;
+                    loadError = "Не удалось загрузить каталог Tsuyu. Потяните вниз, чтобы повторить.";
                     b.searchSwipe.setRefreshing(false);
                     rebuildRows();
                 });
@@ -437,6 +442,12 @@ public final class SearchCatalogView extends LinearLayout {
                 }
             } else if (loading) {
                 for (int i = 0; i < 6; i++) next.add(new Row(Row.SKELETON, "sk:" + i));
+            } else if (mediaCategory != LiveActionCatalog.ANIME) {
+                Row empty = new Row(Row.GRID_HEADER, "empty:" + mediaCategory + ":" + query);
+                empty.label = loadError.isEmpty()
+                        ? (query.isEmpty() ? "В каталоге Tsuyu пока нет результатов" : "По запросу ничего не найдено")
+                        : loadError;
+                next.add(empty);
             }
             if (loading && !results.isEmpty()) {
                 Row f = new Row(Row.FOOTER, "foot:more");

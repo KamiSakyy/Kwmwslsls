@@ -1,6 +1,7 @@
 package com.tsuyu.line;
 
 import android.net.Uri;
+import android.util.Base64;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.IOException;
@@ -18,7 +19,17 @@ final class LiveActionCatalog {
     static final int FILMS = 1;
     static final int SERIES = 2;
     static final int DORAMAS = 3;
-    private static final int PAGE_SIZE = 48;
+    private static final int PAGE_SIZE = 60;
+    private static final int SEARCH_LIMIT = 50;
+    private static final String KODIK_API = "https://kodik-api.com";
+    private static final String DRAMA_COUNTRIES = "Корея Южная,Китай,Япония,Таиланд,Тайвань";
+    // Same rotating public catalog tokens and token fallback used by Tsuyu's KodikApi.
+    private static final String[] ENCODED_TOKENS = {
+            "==QO0ADM3kTZmRTNiRDNjFDM==QOxkDMzQjZ4ADZ4YzNhZTN",
+            "==QNyE2NzIjM4ETM3MmNklDM==gY5EzNxIzY0gjZ1kDZkFDN",
+            "==wMjhDN5QzYkNjZyQmM2ETO==QYjZjYkRjNxMWZ3YTNidzN"
+    };
+    private static volatile int tokenIndex;
 
     private LiveActionCatalog() {}
 
@@ -30,21 +41,9 @@ final class LiveActionCatalog {
         if (category < FILMS || category > DORAMAS) throw new IOException("Неизвестная категория каталога");
         String q = search == null ? "" : search.trim();
         int requestedPage = Math.max(1, page);
-        String searchEndpoint = Src.u(54);
-        if (searchEndpoint.isEmpty()) throw new IOException("Каталог фильмов пока недоступен");
-        String endpoint = q.isEmpty() ? searchEndpoint.replace("/search", "/list") : searchEndpoint;
-        LinkedHashMap<String, String> params = ApiRepository.params(
-                "token", SourceResolver.token(repo),
-                "limit", String.valueOf(PAGE_SIZE),
-                "page", String.valueOf(requestedPage),
-                "types", apiTypes(category),
-                "with_material_data", "true",
-                "not_blocked_for_me", "true"
-        );
-        if (!q.isEmpty()) params.put("title", q);
-        if (filter != null && !filter.year.isEmpty()) params.put("year", filter.year);
-        JSONObject root = repo.get(ApiRepository.query(endpoint, params));
-        if (root.has("error")) throw new IOException(root.optString("error", "Каталог не ответил"));
+        String endpoint = q.isEmpty() ? "list" : "search";
+        LinkedHashMap<String, String> params = catalogParams(q, requestedPage, filter, category);
+        JSONObject root = kodikRequest(repo, endpoint, params, true);
         JSONArray rows = root.optJSONArray("results");
         Anime.Page out = new Anime.Page();
         out.page = requestedPage;
@@ -52,7 +51,9 @@ final class LiveActionCatalog {
         LinkedHashMap<String, Anime> grouped = new LinkedHashMap<>();
         for (int i = 0; rows != null && i < rows.length(); i++) {
             JSONObject item = rows.optJSONObject(i);
-            if (item == null || categoryOf(item) != category) continue;
+            if (item == null || !allowedType(item.optString("type", ""))
+                    || ApiRepository.safeUrl(item.optString("link", "")).isEmpty()
+                    || categoryOf(item) != category) continue;
             Anime anime = fromItem(item, category);
             if (!Anime.valid(anime) || !matchesFilter(anime, filter)) continue;
             String key = identity(item, anime);
@@ -71,10 +72,118 @@ final class LiveActionCatalog {
             out.items.sort(Comparator.comparingDouble((Anime a) -> a.score).reversed());
         }
         Object next = root.opt("next_page");
-        if (root.has("next_page")) out.more = next instanceof String && !((String) next).trim().isEmpty();
-        else out.more = rows != null && rows.length() >= PAGE_SIZE;
+        if (next instanceof String && !((String) next).trim().isEmpty()) {
+            out.more = true;
+        } else if (out.total >= 0) {
+            out.more = requestedPage * (q.isEmpty() ? PAGE_SIZE : SEARCH_LIMIT) < out.total;
+        } else {
+            out.more = rows != null && rows.length() >= (q.isEmpty() ? PAGE_SIZE : SEARCH_LIMIT);
+        }
         out.note = categoryName(category);
         return out;
+    }
+
+    static LinkedHashMap<String, String> catalogParams(String search, int page, ApiRepository.Filter filter, int category) {
+        String q = search == null ? "" : search.trim();
+        LinkedHashMap<String, String> params = new LinkedHashMap<>();
+        params.put("limit", String.valueOf(q.isEmpty() ? PAGE_SIZE : SEARCH_LIMIT));
+        params.put("page", String.valueOf(Math.max(1, page)));
+        if (q.isEmpty()) {
+            params.put("types", apiTypes(category));
+            if (category == FILMS) params.put("camrip", "false");
+            if (category == DORAMAS) params.put("countries", DRAMA_COUNTRIES);
+            params.put("sort", kodikSort(filter));
+            params.put("order", "desc");
+        } else {
+            // Tsuyu's KodikApi searches titles first, then applies category/country filtering locally.
+            params.put("title", q);
+        }
+        if (filter != null && filter.year != null && !filter.year.trim().isEmpty()) {
+            params.put("year", filter.year.trim());
+        }
+        return params;
+    }
+
+    private static String kodikSort(ApiRepository.Filter filter) {
+        String sort = filter == null || filter.sort == null ? "" : filter.sort;
+        if ("YEAR_DESC".equals(sort)) return "year";
+        if ("POPULARITY".equals(sort)) return "updated_at";
+        return "kinopoisk_rating";
+    }
+
+    private static JSONObject kodikRequest(ApiRepository repo, String path, Map<String, String> params, boolean notBlocked) throws Exception {
+        ArrayList<String> tokens = tokenCandidates();
+        Exception last = null;
+        for (int i = 0; i < tokens.size(); i++) {
+            try {
+                JSONObject result = executeKodik(repo, path, params, tokens.get(i), notBlocked);
+                String error = result.optString("error", "").trim();
+                if (error.isEmpty() || "null".equalsIgnoreCase(error)) {
+                    tokenIndex = (tokenIndex + i) % ENCODED_TOKENS.length;
+                    return result;
+                }
+                last = new IOException(error);
+            } catch (Exception error) {
+                last = error;
+            }
+        }
+        String dynamicToken = "";
+        try { dynamicToken = SourceResolver.token(repo); } catch (Exception error) { if (last == null) last = error; }
+        if (!dynamicToken.isEmpty() && !tokens.contains(dynamicToken)) {
+            try {
+                JSONObject result = executeKodik(repo, path, params, dynamicToken, notBlocked);
+                String error = result.optString("error", "").trim();
+                if (error.isEmpty() || "null".equalsIgnoreCase(error)) return result;
+                last = new IOException(error);
+            } catch (Exception error) {
+                last = error;
+            }
+        }
+        if (last != null) throw last;
+        return new JSONObject();
+    }
+
+    private static JSONObject executeKodik(ApiRepository repo, String path, Map<String, String> params, String token, boolean notBlocked) throws Exception {
+        LinkedHashMap<String, String> query = ApiRepository.params(
+                "token", token,
+                "with_material_data", "true"
+        );
+        if (notBlocked) query.put("not_blocked_for_me", "true");
+        query.putAll(params);
+        String url = ApiRepository.query(KODIK_API + "/" + path, query);
+        return new JSONObject(repo.requestPatient(url, "GET", null, false));
+    }
+
+    private static ArrayList<String> tokenCandidates() {
+        ArrayList<String> tokens = new ArrayList<>();
+        for (int attempt = 0; attempt < ENCODED_TOKENS.length; attempt++) {
+            int index = (tokenIndex + attempt) % ENCODED_TOKENS.length;
+            try {
+                String decoded = decodeToken(ENCODED_TOKENS[index]);
+                if (!decoded.isEmpty() && !tokens.contains(decoded)) tokens.add(decoded);
+            } catch (Exception ignored) {}
+        }
+        return tokens;
+    }
+
+    private static String decodeToken(String token) {
+        int mid = token.length() / 2;
+        String head = new StringBuilder(token.substring(mid)).reverse().toString();
+        String tail = new StringBuilder(token.substring(0, mid)).reverse().toString();
+        return new String(Base64.decode(head, Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8)
+                + new String(Base64.decode(tail, Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static boolean allowedType(String value) {
+        if (value == null) return false;
+        switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "foreign-serial": case "foreign-movie": case "multi-part-film":
+            case "russian-serial": case "russian-movie":
+            case "anime-serial": case "anime-movie": case "cartoon-serial": case "cartoon-movie":
+                return true;
+            default:
+                return false;
+        }
     }
 
     static Anime details(ApiRepository repo, Anime base, boolean includeEpisodes) throws Exception {
@@ -170,22 +279,26 @@ final class LiveActionCatalog {
     }
 
     static int categoryOfType(String value, boolean asian) {
-        String type = value == null ? "" : value.toLowerCase(Locale.ROOT);
-        if (type.contains("foreign-movie") || type.equals("multi-part-film")) return FILMS;
+        String type = value == null ? "" : value.toLowerCase(Locale.ROOT).trim();
+        if (type.startsWith("anime")) return ANIME;
+        if (type.contains("movie") || type.contains("multi-part-film")) return FILMS;
         if (type.contains("foreign-serial")) return asian ? DORAMAS : SERIES;
+        if (type.contains("serial")) return SERIES;
         return ANIME;
     }
 
     private static boolean categoryMatches(JSONObject item, int category) {
-        if (category == SERIES || category == DORAMAS) {
-            String type = item == null ? "" : item.optString("type", "").toLowerCase(Locale.ROOT);
-            return type.contains("foreign-serial");
-        }
+        if (item == null || !allowedType(item.optString("type", ""))) return false;
+        String type = item.optString("type", "").toLowerCase(Locale.ROOT);
+        // Details may omit countries even when the selected catalog row had them.
+        if ((category == SERIES || category == DORAMAS) && type.contains("foreign-serial")) return true;
         return categoryOf(item) == category;
     }
 
     private static boolean isSingleMovie(JSONObject item) {
-        return item != null && "foreign-movie".equalsIgnoreCase(item.optString("type", "").trim());
+        if (item == null) return false;
+        String type = item.optString("type", "").trim().toLowerCase(Locale.ROOT);
+        return type.endsWith("-movie");
     }
 
     private static int episodeCount(JSONObject item, Anime base) {
@@ -213,7 +326,7 @@ final class LiveActionCatalog {
     static boolean isAsianCountry(String value) {
         String country = value == null ? "" : value.toLowerCase(Locale.ROOT).trim();
         if (java.util.Arrays.asList("kr", "jp", "cn", "tw", "th", "hk", "vn", "ph", "id", "sg", "my").contains(country)) return true;
-        return containsAny(country, "korea", "коре", "japan", "япон", "china", "кита", "taiwan", "тайван", "thailand", "тайланд", "hong kong", "гонкон", "vietnam", "вьетнам", "philippines", "филипп", "indonesia", "индонез", "singapore", "сингапур", "malaysia", "малайз", "азиат", "asia");
+        return containsAny(country, "korea", "коре", "japan", "япон", "china", "кита", "taiwan", "тайван", "thailand", "тайланд", "таиланд", "hong kong", "гонкон", "vietnam", "вьетнам", "philippines", "филипп", "indonesia", "индонез", "singapore", "сингапур", "malaysia", "малайз", "азиат", "asia");
     }
 
     static boolean hasAsianScript(String value) {
@@ -222,37 +335,36 @@ final class LiveActionCatalog {
     }
 
     private static JSONArray findDetails(ApiRepository repo, Anime base, boolean episodes) throws Exception {
-        String endpoint = Src.u(54);
-        if (endpoint.isEmpty()) throw new IOException("Каталог фильмов пока недоступен");
-        String types = apiTypes(categoryOfAnime(base));
         JSONArray rows = null;
         if (base.kpId > 0) {
-            LinkedHashMap<String, String> params = detailParams(repo, types, episodes);
+            LinkedHashMap<String, String> params = detailParams(episodes);
             params.put("kinopoisk_id", String.valueOf(base.kpId));
-            rows = repo.get(ApiRepository.query(endpoint, params)).optJSONArray("results");
+            rows = searchDetails(repo, params);
         }
         if ((rows == null || rows.length() == 0) && !base.title.isEmpty()) {
-            LinkedHashMap<String, String> params = detailParams(repo, types, episodes);
+            LinkedHashMap<String, String> params = detailParams(episodes);
             params.put("title", base.title);
             if (base.year > 0) params.put("year", String.valueOf(base.year));
-            rows = repo.get(ApiRepository.query(endpoint, params)).optJSONArray("results");
+            rows = searchDetails(repo, params);
         }
         if ((rows == null || rows.length() == 0) && !base.original.isEmpty() && !base.original.equalsIgnoreCase(base.title)) {
-            LinkedHashMap<String, String> params = detailParams(repo, types, episodes);
+            LinkedHashMap<String, String> params = detailParams(episodes);
             params.put("title", base.original);
             if (base.year > 0) params.put("year", String.valueOf(base.year));
-            rows = repo.get(ApiRepository.query(endpoint, params)).optJSONArray("results");
+            rows = searchDetails(repo, params);
         }
         return rows;
     }
 
-    private static LinkedHashMap<String, String> detailParams(ApiRepository repo, String types, boolean episodes) throws Exception {
+    private static JSONArray searchDetails(ApiRepository repo, LinkedHashMap<String, String> params) throws Exception {
+        JSONArray rows = kodikRequest(repo, "search", params, true).optJSONArray("results");
+        if (rows == null || rows.length() == 0) rows = kodikRequest(repo, "search", params, false).optJSONArray("results");
+        return rows;
+    }
+
+    private static LinkedHashMap<String, String> detailParams(boolean episodes) {
         return ApiRepository.params(
-                "token", SourceResolver.token(repo),
                 "limit", "100",
-                "types", types,
-                "with_material_data", "true",
-                "not_blocked_for_me", "true",
                 "with_episodes_data", episodes ? "true" : "false"
         );
     }
@@ -421,9 +533,11 @@ final class LiveActionCatalog {
         return ANIME;
     }
 
-    private static String apiTypes(int category) {
-        if (category == FILMS) return "foreign-movie,multi-part-film";
-        return "foreign-serial";
+    static String apiTypes(int category) {
+        if (category == FILMS) return "foreign-movie,russian-movie,multi-part-film";
+        if (category == DORAMAS) return "foreign-serial";
+        if (category == SERIES) return "foreign-serial,russian-serial,cartoon-serial";
+        return "anime-serial,anime-movie";
     }
 
     private static String categoryName(int category) {

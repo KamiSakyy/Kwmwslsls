@@ -1,6 +1,12 @@
 name: Export Tsuyu 2.4 APK
 
 on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful Build Tsuyu 2.4 Android run ID to export
+        required: true
+        type: string
   push:
     branches:
       - arena/a7e633af-kwmwslsls
@@ -13,7 +19,7 @@ permissions:
 
 jobs:
   prepare:
-    if: contains(github.event.head_commit.message, '[export-tsuyu-apk]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[export-tsuyu-apk]')
     runs-on: ubuntu-latest
     outputs:
       groups: ${{ steps.meta.outputs.groups }}
@@ -25,7 +31,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: tsuyu-2.4-release-debug-signed
-          run-id: '50047544756'
+          run-id: ${{ inputs.source_run_id || '50047544756' }}
           github-token: ${{ github.token }}
           path: .artifact
 
@@ -70,7 +76,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: tsuyu-2.4-release-debug-signed
-          run-id: '50047544756'
+          run-id: ${{ inputs.source_run_id || '50047544756' }}
           github-token: ${{ github.token }}
           path: .artifact
 
