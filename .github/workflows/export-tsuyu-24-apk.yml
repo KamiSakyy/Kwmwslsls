@@ -12,6 +12,9 @@ on:
       - arena/a7e633af-kwmwslsls
     paths:
       - '.github/workflows/export-tsuyu-24-apk.yml'
+  workflow_run:
+    workflows: ['Build Tsuyu 2.4 Android']
+    types: [completed]
 
 permissions:
   actions: read
@@ -19,7 +22,14 @@ permissions:
 
 jobs:
   prepare:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[export-tsuyu-apk]')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[export-tsuyu-apk]')) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'arena/a7e633af-kwmwslsls' &&
+       github.event.workflow_run.head_sha == github.sha &&
+       github.event.workflow_run.name == 'Build Tsuyu 2.4 Android')
     runs-on: ubuntu-latest
     outputs:
       groups: ${{ steps.meta.outputs.groups }}
@@ -31,7 +41,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: tsuyu-2.4-release-debug-signed
-          run-id: ${{ inputs.source_run_id || '50051838865' }}
+          run-id: ${{ inputs.source_run_id || github.event.workflow_run.id || '50051838865' }}
           github-token: ${{ github.token }}
           path: .artifact
 
@@ -76,7 +86,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: tsuyu-2.4-release-debug-signed
-          run-id: ${{ inputs.source_run_id || '50051838865' }}
+          run-id: ${{ inputs.source_run_id || github.event.workflow_run.id || '50051838865' }}
           github-token: ${{ github.token }}
           path: .artifact
 
