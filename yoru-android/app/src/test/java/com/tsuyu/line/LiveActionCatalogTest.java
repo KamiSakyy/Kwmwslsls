@@ -1,25 +1,26 @@
 package com.tsuyu.line;
 
-import org.json.JSONObject;
 import org.junit.Test;
+
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public final class LiveActionCatalogTest {
-    @Test public void distinguishesFilmsFromSerials() throws Exception {
-        assertEquals(LiveActionCatalog.FILMS, LiveActionCatalog.categoryOf(new JSONObject().put("type", "foreign-movie")));
-        assertEquals(LiveActionCatalog.FILMS, LiveActionCatalog.categoryOf(new JSONObject().put("type", "multi-part-film")));
-        assertEquals(LiveActionCatalog.SERIES, LiveActionCatalog.categoryOf(new JSONObject().put("type", "foreign-serial")));
+    @Test public void distinguishesFilmsFromSerials() {
+        assertEquals(LiveActionCatalog.FILMS, LiveActionCatalog.categoryOfType("foreign-movie", false));
+        assertEquals(LiveActionCatalog.FILMS, LiveActionCatalog.categoryOfType("multi-part-film", false));
+        assertEquals(LiveActionCatalog.SERIES, LiveActionCatalog.categoryOfType("foreign-serial", false));
     }
 
-    @Test public void classifiesAsianForeignSerialsAsDramas() throws Exception {
-        JSONObject material = new JSONObject().put("countries", new org.json.JSONArray().put("South Korea"));
-        JSONObject koreanDrama = new JSONObject().put("type", "foreign-serial").put("material_data", material);
-        assertEquals(LiveActionCatalog.DORAMAS, LiveActionCatalog.categoryOf(koreanDrama));
+    @Test public void classifiesAsianForeignSerialsAsDramas() {
+        assertTrue(LiveActionCatalog.isAsianCountry("South Korea"));
+        assertEquals(LiveActionCatalog.DORAMAS,
+                LiveActionCatalog.categoryOfType("foreign-serial", LiveActionCatalog.isAsianCountry("South Korea")));
     }
 
-    @Test public void recognizesAsianScriptsWithoutCountryMetadata() throws Exception {
-        JSONObject material = new JSONObject().put("title_en", "별에서 온 그대");
-        JSONObject koreanDrama = new JSONObject().put("type", "foreign-serial").put("material_data", material);
-        assertEquals(LiveActionCatalog.DORAMAS, LiveActionCatalog.categoryOf(koreanDrama));
+    @Test public void recognizesAsianScriptsWithoutCountryMetadata() {
+        assertTrue(LiveActionCatalog.hasAsianScript("별에서 온 그대"));
+        assertEquals(LiveActionCatalog.DORAMAS,
+                LiveActionCatalog.categoryOfType("foreign-serial", LiveActionCatalog.hasAsianScript("별에서 온 그대")));
     }
 }

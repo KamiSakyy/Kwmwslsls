@@ -165,9 +165,14 @@ final class LiveActionCatalog {
     }
 
     static int categoryOf(JSONObject item) {
-        String type = item == null ? "" : item.optString("type", "").toLowerCase(Locale.ROOT);
+        String type = item == null ? "" : item.optString("type", "");
+        return categoryOfType(type, isAsian(item));
+    }
+
+    static int categoryOfType(String value, boolean asian) {
+        String type = value == null ? "" : value.toLowerCase(Locale.ROOT);
         if (type.contains("foreign-movie") || type.equals("multi-part-film")) return FILMS;
-        if (type.contains("foreign-serial")) return isAsian(item) ? DORAMAS : SERIES;
+        if (type.contains("foreign-serial")) return asian ? DORAMAS : SERIES;
         return ANIME;
     }
 
@@ -195,16 +200,25 @@ final class LiveActionCatalog {
         JSONObject material = item.optJSONObject("material_data");
         JSONArray countries = material == null ? null : material.optJSONArray("countries");
         for (int i = 0; countries != null && i < countries.length(); i++) {
-            String country = text(countries.opt(i)).toLowerCase(Locale.ROOT).trim();
-            if (country.length() == 2 && "kr jp cn tw th hk vn ph id sg my".contains(country)) return true;
-            if (containsAny(country, "korea", "коре", "japan", "япон", "china", "кита", "taiwan", "тайван", "thailand", "тайланд", "hong kong", "гонкон", "vietnam", "вьетнам", "philippines", "филипп", "indonesia", "индонез", "singapore", "сингапур", "malaysia", "малайз", "азиат", "asia")) return true;
+            if (isAsianCountry(text(countries.opt(i)))) return true;
         }
         String original = first(
                 material == null ? "" : material.optString("title_en", ""),
                 item.optString("title_orig", ""),
                 item.optString("other_title", "")
         );
-        return original.matches("(?s).*[\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af].*");
+        return hasAsianScript(original);
+    }
+
+    static boolean isAsianCountry(String value) {
+        String country = value == null ? "" : value.toLowerCase(Locale.ROOT).trim();
+        if (java.util.Arrays.asList("kr", "jp", "cn", "tw", "th", "hk", "vn", "ph", "id", "sg", "my").contains(country)) return true;
+        return containsAny(country, "korea", "коре", "japan", "япон", "china", "кита", "taiwan", "тайван", "thailand", "тайланд", "hong kong", "гонкон", "vietnam", "вьетнам", "philippines", "филипп", "indonesia", "индонез", "singapore", "сингапур", "malaysia", "малайз", "азиат", "asia");
+    }
+
+    static boolean hasAsianScript(String value) {
+        String text = value == null ? "" : value;
+        return text.matches("(?s).*[\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af].*");
     }
 
     private static JSONArray findDetails(ApiRepository repo, Anime base, boolean episodes) throws Exception {
