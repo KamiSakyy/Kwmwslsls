@@ -41,7 +41,7 @@ jobs:
               raise SystemExit('Downloaded source archive is empty')
           digest = hashlib.sha256(data).hexdigest()
           encoded_length = 4 * ((len(data) + 2) // 3)
-          chunks = (encoded_length + 7999) // 8000
+          chunks = (encoded_length + 3999) // 4000
           groups = (chunks + 8) // 9
           group_json = json.dumps(list(range(groups)), separators=(',', ':'))
           archive_type = 'not-zip'
@@ -99,7 +99,7 @@ jobs:
           if len(candidates) != 1:
               raise SystemExit(f'Expected one source archive, found {len(candidates)}')
           encoded = base64.b64encode(candidates[0].read_bytes()).decode('ascii')
-          chunk_size = 8000
+          chunk_size = 4000
           chunks_per_group = 9
           group = int(os.environ['TRANSFER_GROUP'])
           first = group * chunks_per_group
