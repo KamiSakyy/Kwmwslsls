@@ -1,11 +1,9 @@
-# Release handoff artifacts
+# TSUYU 2.4 — handoff
 
-Existing packaged TSUYU APKs and source ZIP archives are stored in this folder:
+Последний проверенный пакет содержит выбор всех доступных сезонов в сериалах и дорамах: фильтр «Все сезоны»/«Сезон N» есть на странице тайтла и в плеере; список серий и окно «Все серии» фильтруются по сезону.
 
-- **Last packaged source bundle (no APK):** `TSUYU-v1.2-source.zip` — full Android project source (`android/`, `.github/`, `scripts/`, `README.md`, `.gitignore`), excluding any `.apk`, private signing keys, or credentials.
-- **Last packaged debug-signed installer (GitHub Actions Gradle):** `TSUYU-v1.2-debug-signed.apk` (Android 7.0+, signed with Gradle `signingConfigs.debug`).
-- **Earlier release-key installers & bundles:** `TSUYU-v1.1.apk`, `TSUYU-v1.1-public.zip`, `TSUYU-v1.0.apk`, `TSUYU-v1.0-public.zip`.
+- **Установочный APK:** `TSUYU-v2.4-debug-signed.apk` (такой же файл сохранён под именем `TSUYU-v2.4-live-action-debug-signed.apk`). Размер: 4 357 827 байт. SHA-256: `6b693e89c01fe0477129358824f7d758cf1bc31edfcf0e5c25949dac1e5d42d1`.
+- **Исходный код:** `TSUYU-v2.4-source.zip` — 374 файла проекта, включая тесты и конфигурацию сборки; APK и приватные ключи подписи в архив не входят. SHA-256: `6f33145da21e0fac68ed0092e1a29f5f9693f710c9662d75e10650d4af40a4a6`.
+- **Проверенная сборка GitHub Actions:** [run 50086025010](https://github.com/KamiSakyy/Kwmwslsls/actions/runs/50086025010).
 
-The working tree now targets TSUYU 1.3; its APK/source bundle have not been generated yet. GitHub Actions (`.github/workflows/android.yml`) saves both the built APK (`TSUYU-vX.Y-debug-signed.apk`) and source-only ZIP (`TSUYU-vX.Y-source.zip`) into `handoff/` whenever a build is published with `[publish-apk]`.
-
-Private signing keys (`.local/`, `android/keystore/`) remain Git-ignored and must never be committed or published.
+APK подписан стандартным Android debug-ключом сборки, а не закрытым ключом владельца приложения.
