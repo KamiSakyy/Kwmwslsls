@@ -31,7 +31,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: tsuyu-2.4-release-debug-signed
-          run-id: ${{ inputs.source_run_id || '50047544756' }}
+          run-id: ${{ inputs.source_run_id || '50051838865' }}
           github-token: ${{ github.token }}
           path: .artifact
 
@@ -76,7 +76,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: tsuyu-2.4-release-debug-signed
-          run-id: ${{ inputs.source_run_id || '50047544756' }}
+          run-id: ${{ inputs.source_run_id || '50051838865' }}
           github-token: ${{ github.token }}
           path: .artifact
 
