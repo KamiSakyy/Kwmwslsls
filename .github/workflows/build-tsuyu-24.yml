@@ -46,12 +46,13 @@ jobs:
           set +o pipefail
           yes | sdkmanager --licenses >/dev/null
           set -o pipefail
-          sdkmanager --install \
+          sdkmanager --channel=3 --install \
             'platform-tools' \
             'platforms;android-37' \
             'build-tools;36.0.0' \
             'cmake;3.22.1' \
             'ndk;27.0.12077973'
+          sdkmanager --list_installed
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.5.0
