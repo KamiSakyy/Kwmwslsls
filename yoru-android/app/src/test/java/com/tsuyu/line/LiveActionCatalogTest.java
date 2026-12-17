@@ -45,4 +45,39 @@ public final class LiveActionCatalogTest {
         assertEquals(LiveActionCatalog.DORAMAS,
                 LiveActionCatalog.categoryOfType("foreign-serial", LiveActionCatalog.hasAsianScript("별에서 온 그대")));
     }
+
+    @Test public void siteSeedFindsBlackMirrorAndKeepsItsCollapsEpisodes() throws Exception {
+        String fixture = "[{\"collaps_id\":349,\"kinopoisk_id\":\"655800\",\"imdb_id\":\"2085059\","
+                + "\"title\":\"Черное зеркало\",\"original_title\":\"Black Mirror\",\"year\":2011,"
+                + "\"category\":\"series\",\"type\":\"series\",\"poster\":\"https://images.example/poster.jpg\","
+                + "\"iframe_url\":\"https://api.datavex.ws/embed/movie/349\",\"countries\":[\"Великобритания\"],"
+                + "\"genres\":[\"Фантастика\"],\"seasons\":[{\"season\":1,\"episodes\":[{\"episode\":1,"
+                + "\"name\":\"The National Anthem\",\"iframe_url\":\"https://api.datavex.ws/embed/movie/349?season=1&episode=1\"}]}]}]";
+        java.util.ArrayList<Anime> rows = LiveActionCatalog.parseSiteSeed(fixture);
+        Anime blackMirror = null;
+        for (Anime row : rows) if (row.kpId == 655800) blackMirror = row;
+        assertTrue(blackMirror != null);
+        assertEquals(LiveActionCatalog.SERIES, LiveActionCatalog.categoryOfAnime(blackMirror));
+        assertTrue(LiveActionCatalog.matchesQuery(blackMirror, "Чёрное зеркало"));
+        assertTrue(LiveActionCatalog.matchesQuery(blackMirror, "Black Mirror"));
+        assertEquals("tt2085059", blackMirror.imdbId);
+        assertTrue(!blackMirror.episodeList.isEmpty());
+        assertTrue(!blackMirror.episodeList.get(0).variants.isEmpty());
+    }
+
+    @Test public void suppliedSiteSeriesSeedMakesGameOfThronesDiscoverable() throws Exception {
+        java.util.ArrayList<Anime> rows = LiveActionCatalog.parseSiteSeed("[]");
+        Anime thrones = null;
+        for (Anime row : rows) if (row.kpId == 464963) thrones = row;
+        assertTrue(thrones != null);
+        assertEquals("Игра престолов", thrones.title);
+        assertEquals(LiveActionCatalog.SERIES, LiveActionCatalog.categoryOfAnime(thrones));
+        assertTrue(LiveActionCatalog.matchesQuery(thrones, "Game of Thrones"));
+    }
+
+    @Test public void normalizesImdbIdentifiersFromCollapsSiteData() {
+        assertEquals("tt2085059", LiveActionCatalog.normalizeImdbId("2085059"));
+        assertEquals("tt0944947", LiveActionCatalog.normalizeImdbId("tt0944947"));
+        assertEquals("", LiveActionCatalog.normalizeImdbId("not-an-imdb-id"));
+    }
 }
