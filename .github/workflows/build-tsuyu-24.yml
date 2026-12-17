@@ -62,10 +62,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --stacktrace --console=plain \
+          log_file="$RUNNER_TEMP/tsuyu-gradle.log"
+          if ./gradlew --no-daemon --stacktrace --console=plain \
             :app:testTsuyuDebugUnitTest \
             :app:assembleTsuyuRelease \
-            -PuseDebugSigning=true
+            -PuseDebugSigning=true >"$log_file" 2>&1; then
+            cat "$log_file"
+          else
+            result=$?
+            cat "$log_file"
+            details="$(python3 - "$log_file" <<'PY'
+          import pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors='replace').splitlines()[-45:]
+          message = ' | '.join(line.strip() for line in lines)
+          message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print(message[:6000])
+          PY
+          )"
+            echo "::error title=Gradle build failure::$details"
+            exit "$result"
+          fi
 
       - name: Verify APK package and debug signature
         id: verify
