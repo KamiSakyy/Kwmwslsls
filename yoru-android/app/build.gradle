@@ -5,7 +5,7 @@ def useDebugSigning = (project.findProperty('useDebugSigning') ?: 'false').toStr
 if (ownerFile.exists()) ownerFile.withInputStream { owner.load(it) }
 android {
 namespace 'com.tsuyu.line'
-compileSdk 36
+compileSdk 37
 ndkVersion "27.0.12077973"
  defaultConfig {
   applicationId 'com.tsuyu.dorama'

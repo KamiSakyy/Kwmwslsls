@@ -39,20 +39,36 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android 36 and native build tools
+      - name: Install Android 37 and native build tools
         shell: bash
         run: |
           set -euo pipefail
           set +o pipefail
           yes | sdkmanager --licenses >/dev/null
           set -o pipefail
-          sdkmanager --install \
+          sdk_log="$RUNNER_TEMP/android-sdk-install.log"
+          if sdkmanager --channel=3 --install \
             'platform-tools' \
-            'platforms;android-36' \
+            'platforms;android-37' \
             'build-tools;36.0.0' \
             'cmake;3.22.1' \
-            'ndk;27.0.12077973'
-          sdkmanager --list_installed
+            'ndk;27.0.12077973' >"$sdk_log" 2>&1; then
+            cat "$sdk_log"
+            sdkmanager --list_installed
+          else
+            result=$?
+            cat "$sdk_log"
+            details="$(python3 - "$sdk_log" <<'PY'
+          import pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors='replace').splitlines()[-25:]
+          message = ' | '.join(line.strip() for line in lines)
+          message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print(message[:6000])
+          PY
+          )"
+            echo "::error title=Android SDK installation failure::$details"
+            exit "$result"
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.5.0
