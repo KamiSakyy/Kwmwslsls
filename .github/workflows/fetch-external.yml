@@ -1,0 +1,65 @@
+name: Fetch external file
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Direct URL to download on the runner
+        required: true
+        type: string
+      filename:
+        description: Output filename (optional)
+        required: false
+        type: string
+      artifact_name:
+        description: Artifact name to upload
+        required: false
+        type: string
+        default: external-file
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    name: Download and upload artifact
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download file
+        shell: bash
+        env:
+          INPUT_URL: ${{ inputs.url }}
+          INPUT_FILENAME: ${{ inputs.filename }}
+        run: |
+          set -euo pipefail
+          mkdir -p .fetch
+          name="${INPUT_FILENAME:-download.bin}"
+          code="$(curl -sSL --retry 3 --retry-delay 2 --max-time 300 -o ".fetch/${name}" -w '%{http_code}' "${INPUT_URL}")"
+          bytes="$(stat -c '%s' ".fetch/${name}")"
+          sha256="$(sha256sum ".fetch/${name}" | awk '{print $1}')"
+          echo "HTTP ${code}; bytes=${bytes}; sha256=${sha256}"
+          if [[ "${code}" != "200" ]]; then
+            echo "::error title=Fetch failed::HTTP ${code} for ${INPUT_URL}"
+            exit 1
+          fi
+          if [[ "${bytes}" -lt 64 ]]; then
+            echo "::error title=Fetch failed::File too small (${bytes} bytes)"
+            exit 1
+          fi
+          file ".fetch/${name}" || true
+          {
+            echo "### External fetch"
+            echo "- URL: ${INPUT_URL}"
+            echo "- File: \`${name}\`"
+            echo "- Size: ${bytes} bytes"
+            echo "- SHA-256: \`${sha256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=FETCH_DONE::name=${name};bytes=${bytes};sha256=${sha256}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: .fetch/*
+          if-no-files-found: error
+          retention-days: 7
