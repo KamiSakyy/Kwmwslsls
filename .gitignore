@@ -16,14 +16,13 @@ android/keystore/
 *.pem
 *.key
 
-# Local handoff binaries; generated separately from source commits
+# Local handoff binaries; track public TSUYU APKs and source/public ZIPs (never private key bundles)
 /handoff/*
 !/handoff/.gitkeep
 !/handoff/README.md
-!/handoff/TSUYU-v1.0.apk
-!/handoff/TSUYU-v1.1.apk
-!/handoff/TSUYU-v1.0-public.zip
-!/handoff/TSUYU-v1.1-public.zip
+!/handoff/TSUYU-v*.apk
+!/handoff/TSUYU-v*-public.zip
+!/handoff/TSUYU-v*-source.zip
 
 # Scratch assets and parser/test environments
 .scratch/

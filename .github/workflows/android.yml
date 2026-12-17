@@ -37,6 +37,7 @@ concurrency:
 jobs:
   build:
     name: Minified Android release
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[sync-handoff]')
     runs-on: ubuntu-latest
     outputs:
       version_name: ${{ steps.version.outputs.version }}
@@ -311,6 +312,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
+
       - name: Download debug-signed APK artifact
         uses: actions/download-artifact@v8
         with:
@@ -396,6 +403,94 @@ jobs:
             echo "- Release: ${release_url}"
             echo "- Direct APK download: ${download_url}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save APK and source-only ZIP to handoff/
+        shell: bash
+        env:
+          APP_VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          APK_FILENAME: ${{ needs.build.outputs.apk_filename }}
+        run: |
+          set -euo pipefail
+          apk_path="$(find .publish -type f -name "$APK_FILENAME" -print | head -n 1)"
+          zip_name="TSUYU-v${APP_VERSION_NAME}-source.zip"
+          mkdir -p handoff
+          cp "$apk_path" "handoff/${APK_FILENAME}"
+          python3 scripts/package_handoff.py \
+            --version "$APP_VERSION_NAME" \
+            --source-only \
+            --output "handoff/${zip_name}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "handoff/${APK_FILENAME}" "handoff/${zip_name}"
+          if ! git diff --cached --quiet; then
+            git commit -m "Save TSUYU ${APP_VERSION_NAME} APK and source zip to handoff [skip ci]"
+            set +e
+            push_out="$(git push origin "HEAD:${GITHUB_REF_NAME}" 2>&1)"
+            rc=$?
+            set -e
+            echo "$push_out"
+            if (( rc != 0 )); then
+              echo "::error title=Handoff push failed::${push_out//$'\n'/ | }"
+              exit "$rc"
+            fi
+          fi
+          zip_sha="$(sha256sum "handoff/${zip_name}" | awk '{print $1}')"
+          echo "::notice title=HANDOFF_SAVED::apk=handoff/${APK_FILENAME};zip=handoff/${zip_name};zip_sha256=${zip_sha}"
+
+  sync-handoff:
+    name: Sync existing release APK to handoff/
+    if: >-
+      github.event_name == 'push' &&
+      github.ref_type == 'branch' &&
+      contains(github.event.head_commit.message, '[sync-handoff]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
+
+      - name: Copy published release APK into handoff/
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="$(python3 scripts/release_version.py --current android/app/build.gradle)"
+          tag="debug-v${version}"
+          apk_name="TSUYU-v${version}-debug-signed.apk"
+          mkdir -p handoff
+          set +e
+          dl_out="$(gh release download "$tag" --pattern "$apk_name" --dir handoff --clobber 2>&1)"
+          rc=$?
+          set -e
+          echo "$dl_out"
+          if (( rc != 0 )); then
+            echo "::error title=Handoff download failed::${dl_out//$'\n'/ | }"
+            exit "$rc"
+          fi
+          sha256="$(sha256sum "handoff/${apk_name}" | awk '{print $1}')"
+          bytes="$(stat -c '%s' "handoff/${apk_name}")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "handoff/${apk_name}"
+          if ! git diff --cached --quiet; then
+            git commit -m "Save ${apk_name} to handoff [skip ci]"
+            set +e
+            push_out="$(git push origin "HEAD:${GITHUB_REF_NAME}" 2>&1)"
+            rc=$?
+            set -e
+            echo "$push_out"
+            if (( rc != 0 )); then
+              echo "::error title=Handoff push failed::${push_out//$'\n'/ | }"
+              exit "$rc"
+            fi
+          fi
+          echo "::notice title=HANDOFF_SYNCED::tag=${tag};apk=handoff/${apk_name};bytes=${bytes};sha256=${sha256}"
 
   export-apk:
     name: Export APK chunks ${{ matrix.group }}
