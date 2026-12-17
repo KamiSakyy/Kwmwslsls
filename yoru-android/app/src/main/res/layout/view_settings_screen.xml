@@ -1,0 +1,76 @@
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/settings_scroll" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:fillViewport="false" android:overScrollMode="never" android:paddingBottom="28dp" android:scrollbars="none">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="@dimen/section_pad_h" android:paddingTop="8dp" android:paddingEnd="@dimen/section_pad_h" android:paddingBottom="16dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_marginBottom="8dp" android:fontFamily="sans-serif-medium" android:letterSpacing="0.06" android:text="СЕТЬ И ТРАФИК" android:textColor="@color/tsuyu_muted" android:textSize="11sp" android:textStyle="bold"/>
+        <com.google.android.material.card.MaterialCardView android:id="@+id/set_card_net" android:layout_width="match_parent" android:layout_height="wrap_content" app:cardBackgroundColor="@color/tsuyu_surface" app:cardCornerRadius="@dimen/radius_panel" app:cardElevation="0dp" app:strokeColor="@color/tsuyu_line" app:strokeWidth="0.9dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="14dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <LinearLayout android:id="@+id/set_tile_mobile" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:layout_weight="1" android:background="@drawable/bg_choice_idle" android:orientation="vertical" android:padding="12dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Мобильная" android:textColor="@color/tsuyu_muted" android:textSize="11.5sp"/>
+                        <TextView android:id="@+id/set_mobile_val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:fontFamily="sans-serif-medium" android:text="—" android:textColor="@color/tsuyu_text" android:textSize="19sp" android:textStyle="bold"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/set_tile_wifi" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:background="@drawable/bg_stat_tile" android:orientation="vertical" android:padding="12dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Wi-Fi" android:textColor="@color/tsuyu_muted" android:textSize="11.5sp"/>
+                        <TextView android:id="@+id/set_wifi_val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:fontFamily="sans-serif-medium" android:text="—" android:textColor="@color/tsuyu_accent_link" android:textSize="19sp" android:textStyle="bold"/>
+                    </LinearLayout>
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView android:id="@+id/set_traffic_meta" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="2" android:textColor="@color/tsuyu_muted" android:textSize="11.5sp"/>
+                    <TextView android:id="@+id/set_traffic_reset" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginStart="8dp" android:background="@drawable/bg_ripple_round_10" android:clickable="true" android:focusable="true" android:fontFamily="sans-serif-medium" android:gravity="center" android:paddingHorizontal="10dp" android:text="Сбросить" android:textColor="@color/tsuyu_accent_link" android:textSize="12.5sp" android:textStyle="bold"/>
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp" android:fontFamily="sans-serif-medium" android:letterSpacing="0.06" android:text="СТАБИЛЬНОСТЬ И ЗАГРУЗКИ" android:textColor="@color/tsuyu_muted" android:textSize="11sp" android:textStyle="bold"/>
+        <com.google.android.material.card.MaterialCardView android:id="@+id/set_card_stability" android:layout_width="match_parent" android:layout_height="wrap_content" app:cardBackgroundColor="@color/tsuyu_surface" app:cardCornerRadius="@dimen/radius_panel" app:cardElevation="0dp" app:strokeColor="@color/tsuyu_line" app:strokeWidth="0.9dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="4dp">
+                <include android:id="@+id/set_sw_saver" layout="@layout/item_switch_row"/>
+                <View android:layout_width="match_parent" android:layout_height="0.7dp" android:layout_marginHorizontal="12dp" android:background="@color/tsuyu_divider"/>
+                <include android:id="@+id/set_sw_wifi" layout="@layout/item_switch_row"/>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp" android:fontFamily="sans-serif-medium" android:letterSpacing="0.06" android:text="ИНТЕРФЕЙС И КОМФОРТ" android:textColor="@color/tsuyu_muted" android:textSize="11sp" android:textStyle="bold"/>
+        <com.google.android.material.card.MaterialCardView android:id="@+id/set_card_comfort" android:layout_width="match_parent" android:layout_height="wrap_content" app:cardBackgroundColor="@color/tsuyu_surface" app:cardCornerRadius="@dimen/radius_panel" app:cardElevation="0dp" app:strokeColor="@color/tsuyu_line" app:strokeWidth="0.9dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="4dp">
+                <include android:id="@+id/set_row_appearance" layout="@layout/item_settings_row"/>
+                <View android:layout_width="match_parent" android:layout_height="0.7dp" android:layout_marginHorizontal="12dp" android:background="@color/tsuyu_divider"/>
+                <include android:id="@+id/set_sw_square" layout="@layout/item_switch_row"/>
+                <View android:layout_width="match_parent" android:layout_height="0.7dp" android:layout_marginHorizontal="12dp" android:background="@color/tsuyu_divider"/>
+                <include android:id="@+id/set_sw_original" layout="@layout/item_switch_row"/>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp" android:fontFamily="sans-serif-medium" android:letterSpacing="0.06" android:text="ПАМЯТЬ" android:textColor="@color/tsuyu_muted" android:textSize="11sp" android:textStyle="bold"/>
+        <com.google.android.material.card.MaterialCardView android:id="@+id/set_card_storage" android:layout_width="match_parent" android:layout_height="wrap_content" app:cardBackgroundColor="@color/tsuyu_surface" app:cardCornerRadius="@dimen/radius_panel" app:cardElevation="0dp" app:strokeColor="@color/tsuyu_line" app:strokeWidth="0.9dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="14dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                    <FrameLayout android:id="@+id/set_storage_icon_wrap" android:layout_width="36dp" android:layout_height="36dp" android:layout_marginEnd="12dp" android:background="@drawable/bg_circle_accent_soft">
+                        <ImageView android:id="@+id/set_storage_icon" android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:importantForAccessibility="no" android:src="@drawable/ic_v_storage" app:tint="@color/tsuyu_accent_link"/>
+                    </FrameLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:id="@+id/set_cache_val" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium" android:text="Кэш: …" android:textColor="@color/tsuyu_text" android:textSize="16sp" android:textStyle="bold"/>
+                        <TextView android:id="@+id/set_offline_val" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Загрузки: …" android:textColor="@color/tsuyu_accent_link" android:textSize="12sp"/>
+                    </LinearLayout>
+                </LinearLayout>
+                <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/set_storage_bar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:max="100" android:progress="0" app:indicatorColor="@color/tsuyu_accent" app:trackColor="@color/tsuyu_elevated" app:trackCornerRadius="3dp" app:trackThickness="6dp"/>
+                <TextView android:id="@+id/set_free_val" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/tsuyu_muted" android:textSize="11.5sp"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/set_clear_cache" style="@style/TsuyuButton.Secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:minHeight="44dp" android:text="Очистить кэш"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center" android:text="Скачанные серии, коллекция и история останутся" android:textColor="@color/tsuyu_subtle" android:textSize="11sp"/>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp" android:fontFamily="sans-serif-medium" android:letterSpacing="0.06" android:text="ПРИЛОЖЕНИЕ" android:textColor="@color/tsuyu_muted" android:textSize="11sp" android:textStyle="bold"/>
+        <com.google.android.material.card.MaterialCardView android:id="@+id/set_card_app" android:layout_width="match_parent" android:layout_height="wrap_content" app:cardBackgroundColor="@color/tsuyu_surface" app:cardCornerRadius="@dimen/radius_panel" app:cardElevation="0dp" app:strokeColor="@color/tsuyu_line" app:strokeWidth="0.9dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="4dp">
+                <include android:id="@+id/set_row_playback" layout="@layout/item_settings_row"/>
+                <View android:layout_width="match_parent" android:layout_height="0.7dp" android:layout_marginHorizontal="12dp" android:background="@color/tsuyu_divider"/>
+                <include android:id="@+id/set_row_about" layout="@layout/item_settings_row"/>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:gravity="center" android:orientation="horizontal" android:paddingVertical="4dp">
+            <com.google.android.material.imageview.ShapeableImageView android:layout_width="22dp" android:layout_height="22dp" android:importantForAccessibility="no" android:scaleType="centerCrop" android:src="@drawable/ic_tsuyu" app:shapeAppearanceOverlay="@style/ShapeOverlay.Tsuyu.Circle"/>
+            <TextView android:id="@+id/set_version" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:fontFamily="sans-serif-medium" android:textColor="@color/tsuyu_subtle" android:textSize="12sp"/>
+        </LinearLayout>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

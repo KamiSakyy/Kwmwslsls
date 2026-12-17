@@ -1,0 +1,17 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/main_host" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/tsuyu_bg">
+    <ImageView android:id="@+id/main_wallpaper" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="centerCrop" android:visibility="gone"/>
+    <View android:id="@+id/main_wallpaper_tint" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone"/>
+    <LinearLayout android:id="@+id/main_shell" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+        <include android:id="@+id/nav_rail" layout="@layout/include_nav_rail"/>
+        <LinearLayout android:id="@+id/main_column" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical">
+            <FrameLayout android:id="@+id/main_app_bar" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@color/tsuyu_transparent">
+                <include android:id="@+id/main_header" layout="@layout/view_main_header"/>
+            </FrameLayout>
+            <FrameLayout android:id="@+id/main_stage" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+                <FrameLayout android:id="@+id/main_content" android:layout_width="match_parent" android:layout_height="match_parent"/>
+                <include android:id="@+id/bottom_nav" layout="@layout/include_bottom_nav" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"/>
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

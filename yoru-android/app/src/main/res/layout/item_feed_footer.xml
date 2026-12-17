@@ -1,0 +1,6 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="vertical" android:paddingHorizontal="20dp" android:paddingVertical="24dp">
+    <com.google.android.material.progressindicator.CircularProgressIndicator android:id="@+id/footer_progress" android:layout_width="wrap_content" android:layout_height="wrap_content" android:indeterminate="true" app:indicatorColor="@color/tsuyu_accent" app:indicatorSize="30dp" app:trackThickness="3dp"/>
+    <TextView android:id="@+id/footer_message" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:textColor="@color/tsuyu_muted" android:textSize="13sp" android:visibility="gone"/>
+    <com.google.android.material.button.MaterialButton android:id="@+id/footer_retry" style="@style/TsuyuButton.Primary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:minHeight="42dp" android:paddingHorizontal="22dp" android:text="Повторить" android:visibility="gone"/>
+</LinearLayout>

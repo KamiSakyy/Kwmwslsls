@@ -1,0 +1,4 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/clips_outer" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/tsuyu_black" android:orientation="vertical">
+    <FrameLayout android:id="@+id/clips_stage" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="@color/tsuyu_black"/>
+    <include android:id="@+id/bottom_nav" layout="@layout/include_bottom_nav"/>
+</LinearLayout>

@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:orientation="vertical">
+    <TextView android:id="@+id/pf_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="2dp" android:layout_marginBottom="5dp" android:fontFamily="sans-serif-medium" android:textColor="@color/tsuyu_muted" android:textSize="11.5sp"/>
+    <LinearLayout android:id="@+id/pf_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_picker_field" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:minHeight="46dp" android:orientation="horizontal" android:paddingHorizontal="14dp" android:paddingVertical="10dp">
+        <TextView android:id="@+id/pf_value" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:textColor="@color/tsuyu_text" android:textSize="14sp"/>
+        <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_marginStart="8dp" android:importantForAccessibility="no" android:src="@drawable/ic_v_chevron_down" app:tint="@color/tsuyu_muted"/>
+    </LinearLayout>
+</LinearLayout>

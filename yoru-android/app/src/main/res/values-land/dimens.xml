@@ -1,0 +1,6 @@
+<resources>
+    <dimen name="details_hero_height">230dp</dimen>
+    <dimen name="player_play_size">72dp</dimen>
+    <dimen name="player_skip_size">52dp</dimen>
+    <dimen name="player_skip_gap">38dp</dimen>
+</resources>

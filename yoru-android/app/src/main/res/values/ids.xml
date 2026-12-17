@@ -1,0 +1,13 @@
+<resources>
+    <item name="tsuyu_wide_key" type="id" />
+    <item name="tsuyu_anim_bound" type="id" />
+    <item name="tsuyu_progress_anim" type="id" />
+    <item name="tsuyu_nav_controller" type="id" />
+    <item name="tsuyu_ripple_applied" type="id" />
+    <item name="tsuyu_nav_active" type="id" />
+    <item name="tsuyu_spring_x" type="id" />
+    <item name="tsuyu_spring_y" type="id" />
+    <item name="tsuyu_float_anim" type="id" />
+    <item name="tsuyu_text_anim" type="id" />
+    <item name="tsuyu_indicator_anim" type="id" />
+</resources>

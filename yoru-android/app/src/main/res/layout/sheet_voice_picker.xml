@@ -1,0 +1,15 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+    <androidx.core.widget.NestedScrollView android:id="@+id/vp_scroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:overScrollMode="never" android:scrollbars="none">
+        <LinearLayout android:id="@+id/vp_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+    </androidx.core.widget.NestedScrollView>
+    <TextView android:id="@+id/vp_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:paddingHorizontal="4dp" android:textColor="@color/tsuyu_muted" android:textSize="11.5sp" android:visibility="gone"/>
+    <include android:id="@+id/vp_strict_row" layout="@layout/item_switch_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:visibility="gone"/>
+    <TextView android:id="@+id/vp_quality_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:layout_marginBottom="6dp" android:fontFamily="sans-serif-medium" android:paddingHorizontal="4dp" android:text="КАЧЕСТВО" android:textColor="@color/tsuyu_muted" android:textSize="11sp" android:textStyle="bold" android:visibility="gone"/>
+    <HorizontalScrollView android:id="@+id/vp_quality_scroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:clipToPadding="false" android:overScrollMode="never" android:scrollbars="none" android:visibility="gone">
+        <com.google.android.material.chip.ChipGroup android:id="@+id/vp_quality_group" android:layout_width="wrap_content" android:layout_height="wrap_content" app:selectionRequired="true" app:singleLine="true" app:singleSelection="true"/>
+    </HorizontalScrollView>
+    <LinearLayout android:id="@+id/vp_actions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal" android:visibility="gone">
+        <com.google.android.material.button.MaterialButton android:id="@+id/vp_secondary" style="@style/TsuyuButton.Secondary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="8dp" android:layout_weight="1" android:text="Сохранить" android:visibility="gone"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/vp_primary" style="@style/TsuyuButton.Primary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.25" android:text="Смотреть" android:visibility="gone"/>
+    </LinearLayout>
+</LinearLayout>

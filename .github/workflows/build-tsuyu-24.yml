@@ -1,0 +1,106 @@
+name: Build Tsuyu 2.4 Android
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'yoru-android/**'
+      - 'admin/**'
+      - '.github/workflows/build-tsuyu-24.yml'
+  pull_request:
+    paths:
+      - 'yoru-android/**'
+      - 'admin/**'
+      - '.github/workflows/build-tsuyu-24.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tsuyu-24-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compile, test, and package Tsuyu 2.4
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 37 and native build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager --install \
+            'platform-tools' \
+            'platforms;android-37' \
+            'build-tools;36.0.0' \
+            'cmake;3.22.1' \
+            'ndk;27.0.12077973'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6.5.0
+
+      - name: Run Tsuyu unit tests and build the exact application ID
+        working-directory: yoru-android
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --stacktrace --console=plain \
+            :app:testTsuyuDebugUnitTest \
+            :app:assembleTsuyuRelease \
+            -PuseDebugSigning=true
+
+      - name: Verify APK package and debug signature
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir='yoru-android/app/build/outputs/apk/tsuyu/release'
+          apk="$(find "$output_dir" -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [[ -z "$apk" ]]; then
+            echo "No release APK found under $output_dir" >&2
+            find yoru-android/app/build/outputs/apk -type f -print || true
+            exit 1
+          fi
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          badging="$("$build_tools/aapt" dump badging "$apk")"
+          grep -Fq "name='com.tsuyu.dorama'" <<< "$badging"
+          verify_out="$("$build_tools/apksigner" verify --verbose --print-certs "$apk")"
+          cert_sha256="$(grep -m1 '^Signer #1 certificate SHA-256 digest:' <<< "$verify_out" | sed 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//')"
+          test -n "$cert_sha256"
+          mkdir -p dist
+          cp "$apk" dist/TSUYU-v2.4-debug-signed.apk
+          echo "APK package: com.tsuyu.dorama"
+          echo "APK signer certificate SHA-256: $cert_sha256"
+          {
+            echo '### Tsuyu 2.4 build passed'
+            echo '- Unit tests: `:app:testTsuyuDebugUnitTest`'
+            echo '- APK: `TSUYU-v2.4-debug-signed.apk`'
+            echo '- Application ID: `com.tsuyu.dorama`'
+            echo '- Signing: standard Android debug key (not the unavailable owner key)'
+            echo "- Signer certificate SHA-256: \`$cert_sha256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload debug-signed release APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: tsuyu-2.4-release-debug-signed
+          path: dist/TSUYU-v2.4-debug-signed.apk
+          if-no-files-found: error
+          retention-days: 14

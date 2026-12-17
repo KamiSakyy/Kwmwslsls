@@ -1,0 +1,55 @@
+plugins { id 'com.android.application' }
+
+def owner = new Properties()
+def ownerFile = rootProject.file('owner-signing/signing.properties')
+if (ownerFile.exists()) ownerFile.withInputStream { owner.load(it) }
+
+android {
+    namespace 'com.tsuyu.admin'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId 'com.tsuyu.admin'
+        minSdk 26
+        targetSdk 36
+        versionCode 6
+        versionName '1.5'
+    }
+
+    signingConfigs {
+        release {
+            if (ownerFile.exists()) {
+                def p12 = rootProject.file('owner-signing/yoru-release.p12')
+                if (p12.exists()) { storeFile p12; storeType 'PKCS12' }
+                else storeFile rootProject.file('owner-signing/yoru-release.jks')
+                storePassword owner.getProperty('storePassword')
+                keyAlias owner.getProperty('keyAlias')
+                keyPassword owner.getProperty('keyPassword')
+            }
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            applicationIdSuffix '.debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.annotation:annotation:1.11.0'
+    implementation 'androidx.core:core:1.19.1'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.2.0'
+}

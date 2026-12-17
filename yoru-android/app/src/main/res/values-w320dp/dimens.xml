@@ -1,0 +1,24 @@
+<resources>
+    <dimen name="screen_pad_h">12dp</dimen>
+    <dimen name="section_pad_h">12dp</dimen>
+    <dimen name="card_gap">12dp</dimen>
+    <dimen name="details_hero_height">240dp</dimen>
+    <dimen name="details_title_size">22sp</dimen>
+    <dimen name="episode_thumb_w">112dp</dimen>
+    <dimen name="episode_thumb_h">66dp</dimen>
+    <dimen name="poster_card_w">96dp</dimen>
+    <dimen name="poster_card_h">140dp</dimen>
+    <dimen name="player_compact_thumb_w">132dp</dimen>
+    <dimen name="player_compact_thumb_h">76dp</dimen>
+    <dimen name="player_play_size">60dp</dimen>
+    <dimen name="player_skip_size">44dp</dimen>
+    <dimen name="player_skip_gap">18dp</dimen>
+    <dimen name="profile_avatar_size">58dp</dimen>
+    <dimen name="profile_card_w">172dp</dimen>
+    <dimen name="profile_dl_thumb_w">100dp</dimen>
+    <dimen name="profile_dl_thumb_h">60dp</dimen>
+    <dimen name="channel_avatar_size">48dp</dimen>
+    <dimen name="text_section">17sp</dimen>
+    <dimen name="text_card_title">14sp</dimen>
+    <dimen name="text_nav">8.2sp</dimen>
+</resources>

@@ -1,0 +1,8 @@
+<resources>
+    <integer name="tsuyu_feed_columns">3</integer>
+    <integer name="tsuyu_grid_columns">4</integer>
+    <integer name="tsuyu_wall_columns">5</integer>
+    <dimen name="screen_pad_h">28dp</dimen>
+    <dimen name="section_pad_h">32dp</dimen>
+    <dimen name="details_hero_height">420dp</dimen>
+</resources>

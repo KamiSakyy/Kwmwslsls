@@ -1,0 +1,36 @@
+<resources>
+    <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/tsuyu_accent</item>
+        <item name="colorOnPrimary">@color/tsuyu_on_accent</item>
+        <item name="colorPrimaryContainer">@color/tsuyu_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/tsuyu_text</item>
+        <item name="colorSecondary">@color/tsuyu_accent_link</item>
+        <item name="colorOnSecondary">@color/tsuyu_on_accent</item>
+        <item name="colorSurface">@color/tsuyu_surface</item>
+        <item name="colorOnSurface">@color/tsuyu_text</item>
+        <item name="colorSurfaceVariant">@color/tsuyu_card</item>
+        <item name="colorOnSurfaceVariant">@color/tsuyu_muted</item>
+        <item name="colorOutline">@color/tsuyu_line</item>
+        <item name="colorOutlineVariant">@color/tsuyu_divider</item>
+        <item name="colorError">@color/tsuyu_badge_red</item>
+        <item name="colorControlHighlight">@color/tsuyu_ripple</item>
+        <item name="android:colorBackground">@color/tsuyu_bg</item>
+        <item name="android:windowBackground">@color/tsuyu_bg</item>
+        <item name="android:colorAccent">@color/tsuyu_accent</item>
+        <item name="android:textColorPrimary">@color/tsuyu_text</item>
+        <item name="android:textColorSecondary">@color/tsuyu_muted</item>
+        <item name="android:statusBarColor">@color/tsuyu_transparent</item>
+        <item name="android:navigationBarColor">@color/tsuyu_transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowActivityTransitions">true</item>
+        <item name="android:windowContentTransitions">true</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="bottomSheetDialogTheme">@style/TsuyuBottomSheetDialog</item>
+        <item name="android:windowSplashScreenBackground">#07080A</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_tsuyu</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#111318</item>
+        <item name="android:windowSplashScreenAnimationDuration">220</item>
+    </style>
+</resources>

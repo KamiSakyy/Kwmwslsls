@@ -1,0 +1,211 @@
+<resources>
+    <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/tsuyu_accent</item>
+        <item name="colorOnPrimary">@color/tsuyu_on_accent</item>
+        <item name="colorPrimaryContainer">@color/tsuyu_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/tsuyu_text</item>
+        <item name="colorSecondary">@color/tsuyu_accent_link</item>
+        <item name="colorOnSecondary">@color/tsuyu_on_accent</item>
+        <item name="colorSurface">@color/tsuyu_surface</item>
+        <item name="colorOnSurface">@color/tsuyu_text</item>
+        <item name="colorSurfaceVariant">@color/tsuyu_card</item>
+        <item name="colorOnSurfaceVariant">@color/tsuyu_muted</item>
+        <item name="colorSurfaceContainerLowest">@color/tsuyu_bg</item>
+        <item name="colorSurfaceContainerLow">@color/tsuyu_nav</item>
+        <item name="colorSurfaceContainer">@color/tsuyu_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/tsuyu_card</item>
+        <item name="colorSurfaceContainerHighest">@color/tsuyu_elevated</item>
+        <item name="colorOutline">@color/tsuyu_line</item>
+        <item name="colorOutlineVariant">@color/tsuyu_divider</item>
+        <item name="colorError">@color/tsuyu_badge_red</item>
+        <item name="colorControlHighlight">@color/tsuyu_ripple</item>
+        <item name="android:colorBackground">@color/tsuyu_bg</item>
+        <item name="android:windowBackground">@color/tsuyu_bg</item>
+        <item name="android:colorAccent">@color/tsuyu_accent</item>
+        <item name="android:textColorPrimary">@color/tsuyu_text</item>
+        <item name="android:textColorSecondary">@color/tsuyu_muted</item>
+        <item name="android:statusBarColor">@color/tsuyu_transparent</item>
+        <item name="android:navigationBarColor">@color/tsuyu_transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowActivityTransitions">true</item>
+        <item name="android:windowContentTransitions">true</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="bottomSheetDialogTheme">@style/TsuyuBottomSheetDialog</item>
+    </style>
+
+    <style name="TsuyuDialog" parent="ThemeOverlay.Material3.Dialog">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentTransitions">false</item>
+        <item name="android:windowActivityTransitions">false</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.66</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+        <item name="android:windowAnimationStyle">@style/TsuyuDialogAnim</item>
+    </style>
+
+    <style name="TsuyuDialogAnim" parent="">
+        <item name="android:windowEnterAnimation">@anim/tsuyu_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/tsuyu_dialog_exit</item>
+    </style>
+
+    <style name="TsuyuBottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/TsuyuBottomSheetModal</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowContentTransitions">false</item>
+        <item name="android:windowActivityTransitions">false</item>
+        <item name="android:statusBarColor">@color/tsuyu_transparent</item>
+        <item name="android:navigationBarColor">@color/tsuyu_surface</item>
+        <item name="android:backgroundDimAmount">0.62</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+
+    <style name="TsuyuBottomSheetModal" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">@color/tsuyu_surface</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeOverlay.Tsuyu.BottomSheet</item>
+    </style>
+
+    <style name="ShapeOverlay.Tsuyu.BottomSheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">24dp</item>
+        <item name="cornerSizeTopRight">24dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+    <style name="ShapeOverlay.Tsuyu.Circle" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <style name="ShapeOverlay.Tsuyu.Round8" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
+    </style>
+
+    <style name="ShapeOverlay.Tsuyu.Round10" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">10dp</item>
+    </style>
+
+    <style name="ShapeOverlay.Tsuyu.Round12" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+
+    <style name="ShapeOverlay.Tsuyu.Round14" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+
+    <style name="ShapeOverlay.Tsuyu.TopRound14" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">14dp</item>
+        <item name="cornerSizeTopRight">14dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+    <style name="TsuyuTabText" parent="TextAppearance.Material3.TitleSmall">
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="textAllCaps">false</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="TsuyuClipsTabText" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textSize">16sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="textAllCaps">false</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:shadowColor">#AA000000</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">4</item>
+    </style>
+
+    <style name="TsuyuButton.Primary" parent="Widget.Material3.Button">
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textColor">@color/tsuyu_on_accent</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="backgroundTint">@color/tsuyu_accent</item>
+        <item name="cornerRadius">@dimen/radius_button</item>
+        <item name="rippleColor">@color/tsuyu_ripple</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">8dp</item>
+        <item name="iconSize">18dp</item>
+        <item name="iconTint">@color/tsuyu_on_accent</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="elevation">0dp</item>
+    </style>
+
+    <style name="TsuyuButton.Secondary" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textColor">@color/tsuyu_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="backgroundTint">@color/tsuyu_card</item>
+        <item name="strokeColor">@color/tsuyu_line</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cornerRadius">@dimen/radius_button</item>
+        <item name="rippleColor">@color/tsuyu_ripple</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">8dp</item>
+        <item name="iconSize">18dp</item>
+        <item name="iconTint">@color/tsuyu_text</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <style name="TsuyuChip" parent="Widget.Material3.Chip.Filter">
+        <item name="chipMinHeight">38dp</item>
+        <item name="chipCornerRadius">19dp</item>
+        <item name="chipStartPadding">12dp</item>
+        <item name="chipEndPadding">14dp</item>
+        <item name="textStartPadding">6dp</item>
+        <item name="textEndPadding">0dp</item>
+        <item name="chipIconSize">18dp</item>
+        <item name="chipIconVisible">true</item>
+        <item name="checkedIconVisible">false</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="ensureMinTouchTargetSize">false</item>
+        <item name="rippleColor">@color/tsuyu_ripple</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:maxWidth">200dp</item>
+    </style>
+
+    <style name="TsuyuSliderTooltip" parent="Widget.Material3.Tooltip">
+        <item name="backgroundTint">@color/tsuyu_accent</item>
+        <item name="android:textAppearance">@style/TsuyuSliderTooltipText</item>
+    </style>
+
+    <style name="TsuyuSliderTooltipText" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textColor">@color/tsuyu_on_accent</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <style name="TsuyuSwitch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="trackTint">@color/tsuyu_switch_track</item>
+        <item name="thumbTint">@color/tsuyu_switch_thumb</item>
+        <item name="trackDecorationTint">@color/tsuyu_transparent</item>
+    </style>
+</resources>
+

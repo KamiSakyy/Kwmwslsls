@@ -1,0 +1,8 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+    <com.google.android.material.tabs.TabLayout android:id="@+id/home_tabs" android:layout_width="match_parent" android:layout_height="44dp" android:background="@color/tsuyu_transparent" app:tabGravity="start" app:tabIndicator="@drawable/bg_tab_indicator" app:tabIndicatorAnimationMode="elastic" app:tabIndicatorColor="@color/tsuyu_accent" app:tabIndicatorFullWidth="false" app:tabIndicatorHeight="3dp" app:tabMode="scrollable" app:tabPaddingEnd="14dp" app:tabPaddingStart="14dp" app:tabRippleColor="@color/tsuyu_ripple" app:tabSelectedTextColor="@color/tsuyu_accent_link" app:tabTextAppearance="@style/TsuyuTabText" app:tabTextColor="@color/tsuyu_muted"/>
+    <View android:layout_width="match_parent" android:layout_height="0.8dp" android:background="@color/tsuyu_divider"/>
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout android:id="@+id/home_swipe" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/home_recycler" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:overScrollMode="never" android:paddingStart="@dimen/screen_pad_h" android:paddingTop="12dp" android:paddingEnd="@dimen/screen_pad_h" android:paddingBottom="88dp"/>
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+</LinearLayout>

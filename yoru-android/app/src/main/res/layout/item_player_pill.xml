@@ -1,0 +1,4 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/pp_root" android:layout_width="wrap_content" android:layout_height="36dp" android:layout_marginEnd="8dp" android:background="@drawable/bg_pill_idle" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+    <ImageView android:id="@+id/pp_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="6dp" android:importantForAccessibility="no" app:tint="@color/tsuyu_text_sec"/>
+    <TextView android:id="@+id/pp_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:maxWidth="130dp" android:textColor="@color/tsuyu_text" android:textSize="12.5sp"/>
+</LinearLayout>

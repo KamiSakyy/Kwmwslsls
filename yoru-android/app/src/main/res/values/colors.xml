@@ -1,0 +1,36 @@
+<resources>
+    <color name="tsuyu_bg">#07080A</color>
+    <color name="tsuyu_nav">#0C0E12</color>
+    <color name="tsuyu_surface">#101216</color>
+    <color name="tsuyu_card">#15181F</color>
+    <color name="tsuyu_elevated">#1C2028</color>
+    <color name="tsuyu_input">#1D2128</color>
+    <color name="tsuyu_line">#222732</color>
+    <color name="tsuyu_divider">#1A1E26</color>
+    <color name="tsuyu_accent">#0A84FF</color>
+    <color name="tsuyu_accent_link">#2B96FF</color>
+    <color name="tsuyu_accent_soft">#0D223B</color>
+    <color name="tsuyu_accent_banner">#0D1D33</color>
+    <color name="tsuyu_accent_border">#154B87</color>
+    <color name="tsuyu_on_accent">#FFFFFF</color>
+    <color name="tsuyu_text">#F7F9FC</color>
+    <color name="tsuyu_text_sec">#B4BCC8</color>
+    <color name="tsuyu_muted">#848C99</color>
+    <color name="tsuyu_subtle">#6B7380</color>
+    <color name="tsuyu_badge_red">#EA292C</color>
+    <color name="tsuyu_amber">#FFC107</color>
+    <color name="tsuyu_emerald">#34D399</color>
+    <color name="tsuyu_pill_dark">#CC090B0F</color>
+    <color name="tsuyu_overlay_btn">#8810131A</color>
+    <color name="tsuyu_track">#4C525E</color>
+    <color name="tsuyu_track_buffer">#77A8C8F0</color>
+    <color name="tsuyu_track_light">#55FFFFFF</color>
+    <color name="tsuyu_ripple">#24FFFFFF</color>
+    <color name="tsuyu_ripple_accent">#330A84FF</color>
+    <color name="tsuyu_handle">#3B4252</color>
+    <color name="tsuyu_glass">#CC12161F</color>
+    <color name="tsuyu_white">#FFFFFF</color>
+    <color name="tsuyu_white_75">#BFFFFFFF</color>
+    <color name="tsuyu_black">#000000</color>
+    <color name="tsuyu_transparent">#00000000</color>
+</resources>

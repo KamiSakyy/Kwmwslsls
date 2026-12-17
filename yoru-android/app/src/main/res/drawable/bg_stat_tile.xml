@@ -1,0 +1,1 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="@color/tsuyu_card"/><corners android:radius="14dp"/><stroke android:width="0.9dp" android:color="@color/tsuyu_line"/></shape>

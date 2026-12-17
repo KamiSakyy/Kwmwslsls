@@ -1,0 +1,18 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+    <com.google.android.material.tabs.TabLayout android:id="@+id/subs_tabs" android:layout_width="match_parent" android:layout_height="44dp" android:background="@color/tsuyu_transparent" app:tabGravity="start" app:tabIndicator="@drawable/bg_tab_indicator" app:tabIndicatorAnimationMode="elastic" app:tabIndicatorColor="@color/tsuyu_accent" app:tabIndicatorFullWidth="false" app:tabIndicatorHeight="3dp" app:tabMode="scrollable" app:tabPaddingEnd="14dp" app:tabPaddingStart="14dp" app:tabRippleColor="@color/tsuyu_ripple" app:tabSelectedTextColor="@color/tsuyu_accent_link" app:tabTextAppearance="@style/TsuyuTabText" app:tabTextColor="@color/tsuyu_muted"/>
+    <View android:layout_width="match_parent" android:layout_height="0.8dp" android:background="@color/tsuyu_divider"/>
+    <FrameLayout android:id="@+id/subs_page_host" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <LinearLayout android:id="@+id/subs_page_feed" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/subs_avatars" android:layout_width="match_parent" android:layout_height="wrap_content" android:clipToPadding="false" android:overScrollMode="never" android:paddingStart="@dimen/screen_pad_h" android:paddingTop="12dp" android:paddingEnd="@dimen/screen_pad_h" android:paddingBottom="10dp"/>
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/subs_recycler" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:overScrollMode="never" android:paddingStart="@dimen/screen_pad_h" android:paddingTop="4dp" android:paddingEnd="@dimen/screen_pad_h" android:paddingBottom="88dp"/>
+                <LinearLayout android:id="@+id/subs_empty" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical" android:padding="32dp" android:visibility="gone">
+                    <ImageView android:id="@+id/subs_empty_icon" android:layout_width="54dp" android:layout_height="54dp" android:importantForAccessibility="no" android:src="@drawable/ic_v_subscriptions" app:tint="@color/tsuyu_muted"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:fontFamily="sans-serif-medium" android:text="Лента подписок пуста" android:textColor="@color/tsuyu_text" android:textSize="18sp" android:textStyle="bold"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center" android:text="Подписывайтесь на студии в поиске или добавляйте аниме в «Смотрю», чтобы следить за новыми сериями здесь." android:textColor="@color/tsuyu_muted" android:textSize="13sp"/>
+                    <com.google.android.material.button.MaterialButton android:id="@+id/subs_open_catalog" style="@style/TsuyuButton.Primary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:paddingHorizontal="24dp" android:text="Открыть каталог"/>
+                </LinearLayout>
+            </FrameLayout>
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

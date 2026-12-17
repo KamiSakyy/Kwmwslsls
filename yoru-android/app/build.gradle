@@ -1,0 +1,107 @@
+plugins { id 'com.android.application' }
+def owner = new Properties()
+def ownerFile = rootProject.file('owner-signing/signing.properties')
+def useDebugSigning = (project.findProperty('useDebugSigning') ?: 'false').toString().toBoolean()
+if (ownerFile.exists()) ownerFile.withInputStream { owner.load(it) }
+android {
+namespace 'com.tsuyu.line'
+compileSdk 37
+ndkVersion "27.0.12077973"
+ defaultConfig {
+  applicationId 'com.tsuyu.dorama'
+  minSdk 26
+  targetSdk 36
+        versionCode 82
+        versionName '2.4'
+  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+ }
+ flavorDimensions += ["app"]
+ productFlavors {
+  tsuyu {
+   dimension "app"
+   resValue "string", "app_name", "Tsuyu"
+  }
+  henta {
+   dimension "app"
+   applicationId 'com.tsuyu.hentai'
+   versionCode 4
+   versionName '1.3'
+   resValue "string", "app_name", "Tsuyu H"
+  }
+ }
+ signingConfigs { release {
+  if (ownerFile.exists()) {
+   def p12 = rootProject.file('owner-signing/yoru-release.p12')
+   if (p12.exists()) { storeFile p12; storeType 'PKCS12' }
+   else storeFile rootProject.file('owner-signing/yoru-release.jks')
+   storePassword owner.getProperty('storePassword')
+   keyAlias owner.getProperty('keyAlias')
+   keyPassword owner.getProperty('keyPassword')
+  }
+  enableV1Signing true
+  enableV2Signing true
+  enableV3Signing true
+ } }
+ buildTypes {
+  release {
+   minifyEnabled true
+   shrinkResources true
+   debuggable false
+   if (ownerFile.exists() && !useDebugSigning) signingConfig signingConfigs.release
+   else if (useDebugSigning) signingConfig signingConfigs.debug
+   proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+  }
+  debug { applicationIdSuffix '.debug' }
+ }
+    buildFeatures { buildConfig true; resValues true; viewBinding true }
+    testOptions { unitTests.returnDefaultValues = true }
+    externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt"; version "3.22.1" } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ packaging {
+  resources {
+   excludes += [
+    'META-INF/DEPENDENCIES',
+    'META-INF/LICENSE*',
+    'META-INF/NOTICE*',
+    'META-INF/*.version',
+    'META-INF/*.md',
+    'META-INF/*.txt',
+    'META-INF/androidx/**',
+    'META-INF/kotlinx/**',
+    'kotlin/**',
+    '**.txt',
+    '**.md'
+   ]
+  }
+  jniLibs { useLegacyPackaging false }
+ }
+}
+
+dependencies {
+ def media3 = '1.11.1'
+ testImplementation 'junit:junit:4.13.2'
+ implementation "androidx.media3:media3-exoplayer:${media3}"
+ implementation "androidx.media3:media3-exoplayer-hls:${media3}"
+ implementation "androidx.media3:media3-exoplayer-dash:${media3}"
+ implementation "androidx.media3:media3-datasource-okhttp:${media3}"
+ implementation "androidx.media3:media3-session:${media3}"
+ implementation "androidx.media3:media3-ui:${media3}"
+ implementation "androidx.media3:media3-database:${media3}"
+ implementation platform('com.squareup.okhttp3:okhttp-bom:5.5.1')
+ implementation 'com.squareup.okhttp3:okhttp'
+ implementation 'com.squareup.okhttp3:okhttp-brotli'
+ implementation 'org.jsoup:jsoup:1.24.1'
+ implementation 'com.google.android.material:material:1.14.0'
+ implementation 'androidx.appcompat:appcompat:1.8.0'
+ implementation 'androidx.constraintlayout:constraintlayout:2.2.2'
+ implementation 'androidx.coordinatorlayout:coordinatorlayout:1.3.0'
+ implementation 'androidx.transition:transition:1.7.2'
+ implementation 'androidx.activity:activity:1.13.0'
+ implementation 'androidx.dynamicanimation:dynamicanimation:1.1.0'
+ implementation 'androidx.core:core-splashscreen:1.2.0'
+ implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.2.0'
+ implementation 'androidx.annotation:annotation:1.11.0'
+ implementation 'androidx.core:core:1.19.1'
+ implementation 'androidx.recyclerview:recyclerview:1.4.0'
+ implementation 'androidx.profileinstaller:profileinstaller:1.4.1'
+}
