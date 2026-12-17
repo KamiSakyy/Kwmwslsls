@@ -1,6 +1,8 @@
 name: Fetch external file
 
 on:
+  push:
+    branches: ['**']
   workflow_dispatch:
     inputs:
       url:
@@ -23,43 +25,82 @@ permissions:
 jobs:
   fetch:
     name: Download and upload artifact
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[fetch-external]')
     runs-on: ubuntu-latest
     steps:
-      - name: Download file
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.head_commit.sha || github.sha }}
+          fetch-depth: 1
+
+      - name: Resolve request
+        id: request
         shell: bash
         env:
           INPUT_URL: ${{ inputs.url }}
           INPUT_FILENAME: ${{ inputs.filename }}
+          INPUT_ARTIFACT: ${{ inputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          if [[ -f fetch-request.txt ]]; then
+            url="$(head -n 1 fetch-request.txt | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            name="$(sed -n '2p' fetch-request.txt | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            artifact="$(sed -n '3p' fetch-request.txt | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          else
+            url="${INPUT_URL:-}"
+            name="${INPUT_FILENAME:-}"
+            artifact="${INPUT_ARTIFACT:-}"
+          fi
+          if [[ -z "$url" ]]; then
+            echo "::error title=No URL::No fetch-request.txt and no url input"
+            exit 1
+          fi
+          [[ -n "$name" ]] || name="download.bin"
+          [[ -n "$artifact" ]] || artifact="external-file"
+          {
+            echo "url=$url"
+            echo "filename=$name"
+            echo "artifact=$artifact"
+          } >> "$GITHUB_OUTPUT"
+          echo "Fetching: $url -> $name (artifact: $artifact)"
+
+      - name: Download file
+        shell: bash
+        env:
+          FETCH_URL: ${{ steps.request.outputs.url }}
+          FETCH_FILENAME: ${{ steps.request.outputs.filename }}
         run: |
           set -euo pipefail
           mkdir -p .fetch
-          name="${INPUT_FILENAME:-download.bin}"
-          code="$(curl -sSL --retry 3 --retry-delay 2 --max-time 300 -o ".fetch/${name}" -w '%{http_code}' "${INPUT_URL}")"
-          bytes="$(stat -c '%s' ".fetch/${name}")"
-          sha256="$(sha256sum ".fetch/${name}" | awk '{print $1}')"
+          code="$(curl -sSL --retry 3 --retry-delay 2 --max-time 300 -o ".fetch/${FETCH_FILENAME}" -w '%{http_code}' "${FETCH_URL}")"
+          bytes="$(stat -c '%s' ".fetch/${FETCH_FILENAME}")"
+          sha256="$(sha256sum ".fetch/${FETCH_FILENAME}" | awk '{print $1}')"
           echo "HTTP ${code}; bytes=${bytes}; sha256=${sha256}"
           if [[ "${code}" != "200" ]]; then
-            echo "::error title=Fetch failed::HTTP ${code} for ${INPUT_URL}"
+            echo "::error title=Fetch failed::HTTP ${code} for ${FETCH_URL}"
             exit 1
           fi
           if [[ "${bytes}" -lt 64 ]]; then
             echo "::error title=Fetch failed::File too small (${bytes} bytes)"
             exit 1
           fi
-          file ".fetch/${name}" || true
+          file ".fetch/${FETCH_FILENAME}" || true
           {
             echo "### External fetch"
-            echo "- URL: ${INPUT_URL}"
-            echo "- File: \`${name}\`"
+            echo "- URL: ${FETCH_URL}"
+            echo "- File: \`${FETCH_FILENAME}\`"
             echo "- Size: ${bytes} bytes"
             echo "- SHA-256: \`${sha256}\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice title=FETCH_DONE::name=${name};bytes=${bytes};sha256=${sha256}"
+          echo "::notice title=FETCH_DONE::name=${FETCH_FILENAME};bytes=${bytes};sha256=${sha256}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.artifact_name }}
+          name: ${{ steps.request.outputs.artifact }}
           path: .fetch/*
           if-no-files-found: error
           retention-days: 7
