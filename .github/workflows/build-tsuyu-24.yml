@@ -39,36 +39,20 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android 37 and native build tools
+      - name: Install Android 36 and native build tools
         shell: bash
         run: |
           set -euo pipefail
           set +o pipefail
           yes | sdkmanager --licenses >/dev/null
           set -o pipefail
-          sdk_log="$RUNNER_TEMP/android-sdk-install.log"
-          if sdkmanager --channel=3 --include_obsolete --install \
+          sdkmanager --install \
             'platform-tools' \
-            'platforms;android-37' \
+            'platforms;android-36' \
             'build-tools;36.0.0' \
             'cmake;3.22.1' \
-            'ndk;27.0.12077973' >"$sdk_log" 2>&1; then
-            cat "$sdk_log"
-            sdkmanager --list_installed
-          else
-            result=$?
-            cat "$sdk_log"
-            details="$(python3 - "$sdk_log" <<'PY'
-          import pathlib, sys
-          lines = pathlib.Path(sys.argv[1]).read_text(errors='replace').splitlines()[-25:]
-          message = ' | '.join(line.strip() for line in lines)
-          message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-          print(message[:6000])
-          PY
-          )"
-            echo "::error title=Android SDK installation failure::$details"
-            exit "$result"
-          fi
+            'ndk;27.0.12077973'
+          sdkmanager --list_installed
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.5.0
@@ -91,7 +75,14 @@ jobs:
           import pathlib, sys
           lines = pathlib.Path(sys.argv[1]).read_text(errors='replace').splitlines()
           start = next((i for i, line in enumerate(lines) if 'What went wrong:' in line), max(0, len(lines) - 45))
-          excerpt = lines[start:min(len(lines), start + 28)]
+          excerpt = []
+          for i, line in enumerate(lines[start:], start):
+              if 'issues were found when checking AAR metadata' in line:
+                  excerpt.append(line)
+              if "Dependency '" in line:
+                  excerpt.extend(lines[i:min(len(lines), i + 9)])
+          if not excerpt:
+              excerpt = lines[start:min(len(lines), start + 28)]
           message = ' | '.join(line.strip() for line in excerpt)
           message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
           print(message[:6000])
