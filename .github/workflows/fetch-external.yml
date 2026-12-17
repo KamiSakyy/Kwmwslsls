@@ -74,10 +74,10 @@ jobs:
           FETCH_FILENAME: ${{ steps.request.outputs.filename }}
         run: |
           set -euo pipefail
-          mkdir -p .fetch
-          code="$(curl -sSL --retry 3 --retry-delay 2 --max-time 300 -o ".fetch/${FETCH_FILENAME}" -w '%{http_code}' "${FETCH_URL}")"
-          bytes="$(stat -c '%s' ".fetch/${FETCH_FILENAME}")"
-          sha256="$(sha256sum ".fetch/${FETCH_FILENAME}" | awk '{print $1}')"
+          mkdir -p fetch-out
+          code="$(curl -sSL --retry 3 --retry-delay 2 --max-time 300 -o "fetch-out/${FETCH_FILENAME}" -w '%{http_code}' "${FETCH_URL}")"
+          bytes="$(stat -c '%s' "fetch-out/${FETCH_FILENAME}")"
+          sha256="$(sha256sum "fetch-out/${FETCH_FILENAME}" | awk '{print $1}')"
           echo "HTTP ${code}; bytes=${bytes}; sha256=${sha256}"
           if [[ "${code}" != "200" ]]; then
             echo "::error title=Fetch failed::HTTP ${code} for ${FETCH_URL}"
@@ -87,7 +87,7 @@ jobs:
             echo "::error title=Fetch failed::File too small (${bytes} bytes)"
             exit 1
           fi
-          file ".fetch/${FETCH_FILENAME}" || true
+          file "fetch-out/${FETCH_FILENAME}" || true
           {
             echo "### External fetch"
             echo "- URL: ${FETCH_URL}"
@@ -101,6 +101,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.request.outputs.artifact }}
-          path: .fetch/*
+          path: fetch-out/*
           if-no-files-found: error
           retention-days: 7
