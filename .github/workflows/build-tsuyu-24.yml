@@ -72,7 +72,7 @@ jobs:
             result=$?
             cat "$log_file"
             details="$(python3 - "$log_file" <<'PY'
-          import pathlib, sys
+          import pathlib, re, sys, xml.etree.ElementTree as ET
           lines = pathlib.Path(sys.argv[1]).read_text(errors='replace').splitlines()
           start = next((i for i, line in enumerate(lines) if 'What went wrong:' in line), max(0, len(lines) - 45))
           excerpt = []
@@ -83,7 +83,19 @@ jobs:
                   excerpt.extend(lines[i:min(len(lines), i + 9)])
           if not excerpt:
               excerpt = lines[start:min(len(lines), start + 28)]
-          message = ' | '.join(line.strip() for line in excerpt)
+          failures = []
+          report_dir = pathlib.Path('app/build/test-results/testTsuyuDebugUnitTest')
+          for report in sorted(report_dir.glob('TEST-*.xml')):
+              try:
+                  root = ET.parse(report).getroot()
+              except (ET.ParseError, OSError):
+                  continue
+              for case in root.findall('.//testcase'):
+                  for failure in list(case.findall('failure')) + list(case.findall('error')):
+                      detail = re.sub(r'\s+', ' ', failure.get('message') or 'failed').strip()
+                      trace = re.sub(r'\s+', ' ', failure.text or '').strip()
+                      failures.append(f"TEST_FAILURE {case.get('classname', '')}#{case.get('name', '')}: {detail} {trace[:350]}")
+          message = ' | '.join(failures + [line.strip() for line in excerpt])
           message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
           print(message[:6000])
           PY
