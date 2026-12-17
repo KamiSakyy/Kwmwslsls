@@ -47,7 +47,7 @@ jobs:
           yes | sdkmanager --licenses >/dev/null
           set -o pipefail
           sdk_log="$RUNNER_TEMP/android-sdk-install.log"
-          if sdkmanager --channel=3 --install \
+          if sdkmanager --channel=3 --include_obsolete --install \
             'platform-tools' \
             'platforms;android-37' \
             'build-tools;36.0.0' \
