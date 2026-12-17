@@ -109,19 +109,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          fail() {
+            echo "::error title=APK verification failure::$1"
+            exit 1
+          }
           output_dir='yoru-android/app/build/outputs/apk/tsuyu/release'
           apk="$(find "$output_dir" -maxdepth 1 -type f -name '*.apk' -print -quit)"
           if [[ -z "$apk" ]]; then
-            echo "No release APK found under $output_dir" >&2
-            find yoru-android/app/build/outputs/apk -type f -print || true
-            exit 1
+            apk_files="$(find yoru-android/app/build/outputs/apk -type f -name '*.apk' -print 2>/dev/null | tr '\n' ' ')"
+            fail "No APK under $output_dir. Found: ${apk_files:-none}"
           fi
-          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          badging="$("$build_tools/aapt" dump badging "$apk")"
-          grep -Fq "name='com.tsuyu.dorama'" <<< "$badging"
-          verify_out="$("$build_tools/apksigner" verify --verbose --print-certs "$apk")"
-          cert_sha256="$(grep -m1 '^Signer #1 certificate SHA-256 digest:' <<< "$verify_out" | sed 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//')"
-          test -n "$cert_sha256"
+          echo "Checking APK: $apk"
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          [[ -x "$build_tools/aapt" ]] || fail "Missing aapt: $build_tools/aapt"
+          [[ -x "$build_tools/apksigner" ]] || fail "Missing apksigner: $build_tools/apksigner"
+          if ! badging="$("$build_tools/aapt" dump badging "$apk" 2>&1)"; then
+            fail "aapt could not read APK: $(tr '\n' ' ' <<< "$badging")"
+          fi
+          if ! grep -Fq "name='com.tsuyu.dorama'" <<< "$badging"; then
+            fail "Unexpected package in APK. Badging: $(tr '\n' ' ' <<< "$badging")"
+          fi
+          if ! verify_out="$("$build_tools/apksigner" verify --verbose --print-certs "$apk" 2>&1)"; then
+            fail "apksigner rejected APK: $(tr '\n' ' ' <<< "$verify_out")"
+          fi
+          cert_sha256="$(sed -n 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' <<< "$verify_out" | head -n 1)"
+          [[ -n "$cert_sha256" ]] || fail "No signer SHA-256 digest. Output: $(tr '\n' ' ' <<< "$verify_out")"
           mkdir -p dist
           cp "$apk" dist/TSUYU-v2.4-debug-signed.apk
           echo "APK package: com.tsuyu.dorama"
