@@ -3,6 +3,7 @@ package com.tsuyu.line;
 import android.app.*;
 import android.content.*;
 import android.content.pm.*;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.media.*;
@@ -42,6 +43,7 @@ import java.util.*;
 import java.security.SecureRandom;
 
 public final class A2 extends AppCompatActivity {
+    private static final SecureRandom BRIDGE_RANDOM = new SecureRandom();
     private ActivityPlayerBinding vb;private ViewPlayerControlsBinding cvb;private EpPillAdapter epPillAdapter;private boolean screenLocked;private int openSheets;private Insets cutoutInsets=Insets.NONE;private int currentCtrlMode=-1;private final Runnable hideUnlock=()->{if(cvb!=null)TsuyuMotion.fadeOut(cvb.ctrlUnlock,200L,null);};private ScaleGestureDetector scaleDetector;private int swipeMode=0;private long swipeSeekOrigin=0,swipeSeekTarget=0;private int seekAccum=0,seekAccumDir=0;private final Runnable resetSeekAccum=()->{seekAccum=0;seekAccumDir=0;};private final Runnable hideHud=()->{if(vb!=null)TsuyuMotion.fadeOut(vb.playerGestureHud,180L,null);};
     private final TaskQueue.Scope playbackTasks=new TaskQueue.Scope();
     private boolean shEnabled,zoomMode;
@@ -56,8 +58,8 @@ public final class A2 extends AppCompatActivity {
     private void applyStretchMode(){if(video!=null)video.setResizeMode(zoomMode?androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM:androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);if(glView!=null)glView.setStretchMode(zoomMode?Anime4KGLSurfaceView.MODE_ZOOM:Anime4KGLSurfaceView.MODE_FIT);}
 
     private Anime anime;private Anime.Playback playback;private Anime.Episode episode;
-    private String mode="auto",dubbing="",yummyVersion="",currentUrl="",currentVariantKey="",bridgeNonce="",prewarmKey="",voiceSweepKey="";private int generation,quality=720,seekMs,rescueTries;private int activeEpisodeIndex=-1,activeVoiceIndex=-1,activeQualityIndex=-1;private final HashSet<String> rescueTried=new HashSet<>();private double wantedEpisode=1;private boolean nativeMode,setup,playing,pausedByLife,enteringPip,destroyed,trustedKodik,openingSkipped;private long lastSaved,lastBridge,lastSoftSaved,lastPrewarmAt,sleepAt;private int browserTime,browserDuration,lastRecordedPos,lastRecordedDur;
-    private ConstraintLayout root;private LinearLayout main,selectors,epRow,qualityRow,topControls,bottomControls,nextList,topHeader;private NestedScrollView scroll;private FrameLayout stage,overlayRoot,playerControls;private PlayerView video;private ExoPlayer player;private MediaSession mediaSession;private long lastScrubSeekAt;private String offlineId;private Download offlineDownload;private boolean registeredPlayer,webConfirmed,yummyFrame,webActuallyPlaying,webPausedByLife;private WebView web;private LinearLayout loading;private TextView status,title,skip,downloadButton,speedButton,qualityButton,voiceButton,seekHint,timeLabel,durLabel,shButton,overlayTitle,pillVoice,pillQuality,pillSpeed,pillSh,pillSleep;private LinearLayout bottomNav,portraitTopBar;private View fullToolsBar;private boolean showLegacySelectors=false;private Slider timeline;private View prev,next;private float speed=1f,touchStartX,touchStartY,touchStartBrightness;private int touchStartVolume;private boolean swipeAdjusting,seekingByUser;private Spinner sourceSelect,episodeSelect,voiceSelect,qualitySelect;
+    private String mode="auto",dubbing="",yummyVersion="",currentUrl="",currentVariantKey="",prewarmKey="",voiceSweepKey="";private volatile String bridgeNonce="";private volatile int webGeneration=-1,generation;private int quality=720,seekMs,rescueTries;private int activeEpisodeIndex=-1,activeVoiceIndex=-1,activeQualityIndex=-1;private final HashSet<String> rescueTried=new HashSet<>();private double wantedEpisode=1;private volatile boolean nativeMode,destroyed,trustedKodik,yummyFrame;private boolean setup,playing,pausedByLife,enteringPip,openingSkipped;private long lastSaved,lastBridge,lastSoftSaved,lastPrewarmAt,sleepAt;private int browserTime,browserDuration,lastRecordedPos,lastRecordedDur;
+    private ConstraintLayout root;private LinearLayout main,selectors,epRow,qualityRow,topControls,bottomControls,nextList,topHeader;private NestedScrollView scroll;private FrameLayout stage,overlayRoot,playerControls;private PlayerView video;private ExoPlayer player;private MediaSession mediaSession;private long lastScrubSeekAt;private String offlineId;private Download offlineDownload;private boolean registeredPlayer,webConfirmed,webActuallyPlaying,webPausedByLife;private volatile WebView web;private LinearLayout loading;private TextView status,title,skip,downloadButton,speedButton,qualityButton,voiceButton,seekHint,timeLabel,durLabel,shButton,overlayTitle,pillVoice,pillQuality,pillSpeed,pillSh,pillSleep;private LinearLayout bottomNav,portraitTopBar;private View fullToolsBar;private boolean showLegacySelectors=false;private Slider timeline;private View prev,next;private float speed=1f,touchStartX,touchStartY,touchStartBrightness;private int touchStartVolume;private boolean swipeAdjusting,seekingByUser;private Spinner sourceSelect,episodeSelect,voiceSelect,qualitySelect;
     private View customView,fullView;private GestureDetector gestures;private ViewGroup fullParent;private int fullIndex,oldSystemUi,oldOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;private ViewGroup.LayoutParams fullParams;private boolean fullPlayer,fillVideo;private Anime4KGLSurfaceView glView;private WebChromeClient.CustomViewCallback customCallback;private final Handler timer=new Handler(Looper.getMainLooper());private final Runnable hideControls=()->{if(playerControls!=null&&!isInPictureInPictureMode()&&!seekingByUser&&swipeMode==0&&openSheets==0){TsuyuMotion.fadeOut(playerControls,220L,null);syncSkipOffset(false);}};private final LinkedHashMap<String,String> capturedDownloads=new LinkedHashMap<>();private final ArrayList<ArrayList<Anime.Variant>> voiceGroups=new ArrayList<>();private static A2 active;private static final String ACTION_TOGGLE="com.tsuyu.line.PIP_TOGGLE",ACTION_BACK="com.tsuyu.line.PIP_BACK",ACTION_FORWARD="com.tsuyu.line.PIP_FORWARD";
     private final Runnable networkPolicy=()->{};
         private final Runnable tick=new Runnable(){public void run(){if(destroyed)return;if(sleepAt>0&&System.currentTimeMillis()>=sleepAt){sleepAt=0;if(nativeMode&&player!=null)player.pause();else if(web!=null&&yummyFrame)web.evaluateJavascript("if(window.__yoruPause)window.__yoruPause();",null);Ui.toast(A2.this,"Таймер сна поставил просмотр на паузу");updatePlayerControls();}if(nativeMode&&video!=null){if(player.isPlaying())playing=true;int cur=(int)(player.getCurrentPosition()/1000);if(cur>0)lastRecordedPos=cur;long durMs=player.getDuration();if(durMs!=C.TIME_UNSET&&durMs>0)lastRecordedDur=(int)(durMs/1000);softSave();updateTimeline();maybePrewarmNextThrottled();if(episode!=null){int now=(int)(player.getCurrentPosition()/1000);boolean inOpening=!isInPictureInPictureMode()&&episode.openingEnd>episode.openingStart&&now>=episode.openingStart&&now<episode.openingEnd;skip.setVisibility(inOpening?View.VISIBLE:View.GONE);if(inOpening)syncSkipOffset(playerControls!=null&&playerControls.getVisibility()==View.VISIBLE&&playerControls.getAlpha()>0.2f);if(inOpening&&App.app().store.autoSkipOpening()&&!openingSkipped){openingSkipped=true;player.seekTo(episode.openingEnd*1000L);Ui.toast(A2.this,"Заставка пропущена");}}}timer.postDelayed(this,1000);}};
@@ -169,13 +171,78 @@ public final class A2 extends AppCompatActivity {
         return selected;
     }
     private void showLoading(String titleText,String subText){if(loading!=null)loading.setVisibility(View.VISIBLE);updatePlayerControls();}
-    private void applyLoadedPlayback(Anime.Playback finalReady){if(finalReady==null||destroyed||isFinishing()){error("Сейчас не удалось открыть видео. Попробуйте ещё раз");return;}playback=finalReady;if(finalReady.catalog!=null)anime=finalReady.catalog;if(finalReady.provider!=null&&!finalReady.provider.isEmpty()&&!"yoru".equals(finalReady.provider)&&!"henta".equals(finalReady.provider)&&!LiveActionCatalog.SOURCE.equals(finalReady.provider)&&anime!=null&&!"henta".equals(anime.source)){String fallbackName=ApiRepository.downloadSourceName(finalReady.provider);String message="Основной источник недоступен. Используется резервный источник.";if(fallbackName!=null&&!fallbackName.isEmpty()&&!"Основной источник".equalsIgnoreCase(fallbackName))message="Основной источник недоступен. Открыт резервный: "+fallbackName;Ui.toast(A2.this,message);}if(title!=null&&anime!=null)title.setText(YoruBrain.title(anime));if(finalReady.video!=null&&!finalReady.video.episodeList.isEmpty()){setup=true;selectors.setVisibility(showLegacySelectors?View.VISIBLE:View.GONE);epRow.setVisibility(View.GONE);ArrayList<String> labels=new ArrayList<>();int index=0;int aired=anime!=null?anime.episodesAired:finalReady.video.episodesAired;for(int i=0;i<finalReady.video.episodeList.size();i++){Anime.Episode e=finalReady.video.episodeList.get(i);if(e.hasContent()){e.future=false;}else{boolean isFuture=anime!=null&&!anime.finished()&&aired>0&&e.number>aired+0.001;if(isFuture){e.future=true;}else if(anime!=null&&(anime.finished()||(aired>0&&e.number<=aired+0.001))){e.future=false;}}labels.add(App.app().store.spoilerSafe()&&(anime==null||!"Фильм".equalsIgnoreCase(anime.type))?"Серия "+number(e.number):e.label());if(Double.compare(e.number,wantedEpisode)==0)index=i;}activeEpisodeIndex=index;episodeSelect.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));episodeSelect.setSelection(index);setup=false;loadEpisode(finalReady.video.episodeList.get(index));}else{episode=null;selectors.setVisibility(View.GONE);epRow.setVisibility(View.GONE);String url=finalReady.directUrl==null?"":finalReady.directUrl;if(finalReady.directKodik&&!url.isEmpty()&&!Uri.parse(url).getPath().startsWith("/video/"))url=Uri.parse(url).buildUpon().appendQueryParameter("episode",number(wantedEpisode)).build().toString();showWeb(url,finalReady.directKodik);}}
+    private void applyLoadedPlayback(Anime.Playback finalReady){if(finalReady==null||destroyed||isFinishing()){error("Сейчас не удалось открыть видео. Попробуйте ещё раз");return;}playback=finalReady;if(finalReady.catalog!=null)anime=finalReady.catalog;if(finalReady.provider!=null&&!finalReady.provider.isEmpty()&&!"yoru".equals(finalReady.provider)&&!"henta".equals(finalReady.provider)&&!LiveActionCatalog.SOURCE.equals(finalReady.provider)&&anime!=null&&!"henta".equals(anime.source)){String fallbackName=ApiRepository.downloadSourceName(finalReady.provider);String message="Основной источник недоступен. Используется резервный источник.";if(fallbackName!=null&&!fallbackName.isEmpty()&&!"Основной источник".equalsIgnoreCase(fallbackName))message="Основной источник недоступен. Открыт резервный: "+fallbackName;Ui.toast(A2.this,message);}if(title!=null&&anime!=null)title.setText(YoruBrain.title(anime));if(finalReady.video!=null&&!finalReady.video.episodeList.isEmpty()){setup=true;selectors.setVisibility(showLegacySelectors?View.VISIBLE:View.GONE);epRow.setVisibility(View.GONE);ArrayList<String> labels=new ArrayList<>();int index=0;int aired=anime!=null?anime.episodesAired:finalReady.video.episodesAired;for(int i=0;i<finalReady.video.episodeList.size();i++){Anime.Episode e=finalReady.video.episodeList.get(i);if(e.hasContent()){e.future=false;}else{boolean isFuture=anime!=null&&!anime.finished()&&aired>0&&e.number>aired+0.001;if(isFuture){e.future=true;}else if(anime!=null&&(anime.finished()||(aired>0&&e.number<=aired+0.001))){e.future=false;}}labels.add(App.app().store.spoilerSafe()&&(anime==null||!"Фильм".equalsIgnoreCase(anime.type))?"Серия "+number(e.number):e.label());if(Double.compare(e.number,wantedEpisode)==0)index=i;}activeEpisodeIndex=index;episodeSelect.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));episodeSelect.setSelection(index);setup=false;loadEpisode(finalReady.video.episodeList.get(index));}else{episode=null;selectors.setVisibility(View.GONE);epRow.setVisibility(View.GONE);String url=finalReady.directUrl==null?"":finalReady.directUrl;String playerPath=Uri.parse(url).getPath();if(finalReady.directKodik&&!url.isEmpty()&&(playerPath==null||!playerPath.startsWith("/video/")))url=Uri.parse(url).buildUpon().appendQueryParameter("episode",number(wantedEpisode)).build().toString();if(!showWeb(url,finalReady.directKodik)&&!rescuePlayback())error("Этот вариант сейчас недоступен");}}
     private void loadMode(String selected){mode="yoru";if(playing&&player!=null&&player.getCurrentPosition()>1500)save(true);seekMs=resumeFor(wantedEpisode);stopMedia();nativeMode=false;dubbing="";yummyVersion="";playbackTasks.cancel();clearLoadWatchdog();int gen=++generation;showLoading("Загрузка…","");if(status!=null)status.setText("Открываем серию…");setup=true;selectors.setVisibility(View.GONE);epRow.setVisibility(View.GONE);skip.setVisibility(View.GONE);setup=false;try{Anime.Playback instant=App.app().api.peekCachedPlayback(anime);if(instant!=null&&instant.video!=null&&!instant.video.episodeList.isEmpty()){applyLoadedPlayback(instant);return;}}catch(Throwable ignored){}armLoadWatchdog(gen);playbackTask(()->{try{Anime.Playback ready=App.app().api.playback(anime,"yoru");if(ready!=null)App.app().api.cachePlayback(anime,ready);final Anime.Playback finalReady=ready;App.app().main.post(()->{if(gen!=generation||destroyed||isFinishing())return;applyLoadedPlayback(finalReady);});}catch(Exception e){App.app().main.post(()->{if(gen==generation&&!destroyed&&!isFinishing())error("Сейчас не удалось открыть видео. Попробуйте ещё раз");});}});}
-    private void loadEpisode(Anime.Episode e){if(e==null){error("Серия не найдена");return;}if(e.hasContent()){e.future=false;}else{int aired=anime!=null?anime.episodesAired:(playback!=null&&playback.video!=null?playback.video.episodesAired:0);boolean isFuture=anime!=null&&!anime.finished()&&aired>0&&e.number>aired+0.001;if(isFuture){e.future=true;}else if(anime!=null&&(anime.finished()||(aired>0&&e.number<=aired+0.001))){e.future=false;}}if(playing&&player!=null&&player.getCurrentPosition()>1500)save(true);dubbing="";yummyVersion="";currentQualities=new ArrayList<>();resetFrameDownloads();stopMedia();episode=e;wantedEpisode=e.number;seekMs=resumeFor(e.number);browserTime=0;browserDuration=0;playing=false;openingSkipped=false;rescueTries=0;rescueTried.clear();currentVariantKey="";playbackTasks.cancel();int gen=++generation;showLoading("Готовим серию "+number(e.number),"");if(status!=null)status.setText("Открываем серию "+number(e.number)+"…");armLoadWatchdog(gen);final String ownVoice=App.app().store.voiceFor(anime);final String preferredVoice=ownVoice.isEmpty()?App.app().store.voicePreference():ownVoice;final boolean strictVoice=App.app().store.onlyPreferredVoice()&&!ApiRepository.voiceKey(preferredVoice).isEmpty();final Anime parentAnime=anime!=null?anime:(playback!=null?playback.video:null);playbackTask(()->{try{App.app().api.ensureEpisodeReady(parentAnime,e);Anime.Variant primary=preferredVariant(e);SmartVideoOpener.Resolved res=SmartVideoOpener.resolveFast(App.app().api,parentAnime,e,primary,preferredVoice,strictVoice,null,true);App.app().main.post(()->{if(gen!=generation||episode!=e||destroyed||isFinishing())return;setup=true;ArrayList<String> vNames=new ArrayList<>();int selected=buildVoiceGroups(e,vNames);int labelIndex=selectors.indexOfChild(voiceSelect)-1;if(!vNames.isEmpty()){voiceSelect.setVisibility(View.VISIBLE);if(labelIndex>=0)selectors.getChildAt(labelIndex).setVisibility(View.VISIBLE);activeVoiceIndex=selected;voiceSelect.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,vNames));voiceSelect.setSelection(Math.max(0,Math.min(selected,vNames.size()-1)));}else{voiceSelect.setVisibility(View.GONE);if(labelIndex>=0)selectors.getChildAt(labelIndex).setVisibility(View.GONE);}TreeMap<Integer,String> readyStreams=res!=null?res.streams:null;Anime.Variant readyVariant=res!=null?res.variant:null;if(readyVariant!=null&&readyStreams!=null&&!readyStreams.isEmpty()){setup=false;startResolvedVariant(readyVariant,readyStreams);}else if(readyStreams!=null&&!readyStreams.isEmpty()){dubbing=playback!=null&&playback.initialVoice!=null&&!playback.initialVoice.isEmpty()?playback.initialVoice:"";if(dubbing.isEmpty()&&playback!=null&&playback.video!=null)dubbing=ApiRepository.sourceVoice(playback.video.source);if(dubbing.isEmpty()&&anime!=null&&anime.studio!=null&&!anime.studio.trim().isEmpty())dubbing=ApiRepository.voiceTitle(anime.studio);if(dubbing.isEmpty())dubbing=ApiRepository.voiceTitle(e.name);if(dubbing.isEmpty()||dubbing.equalsIgnoreCase("null")||dubbing.equalsIgnoreCase("undefined")||dubbing.toLowerCase(Locale.ROOT).contains("прямой поток")||dubbing.equalsIgnoreCase("Tsuyu Direct"))dubbing="Оригинал";yummyVersion="";updateDownloadButton();setup=false;playVariantNative(readyStreams);}else if(!voiceGroups.isEmpty()&&strictVoice){setup=false;if(!rescuePlayback())error(e.future&&!e.airDate.isEmpty()?"Серия "+number(e.number)+": "+e.airDate:"Для выбранной озвучки пока нет видео");}else{setup=false;if(!rescuePlayback())error(e.future&&!e.airDate.isEmpty()?"Серия "+number(e.number)+": "+e.airDate:"Для этой серии пока нет доступного видео");}updateNext();if(vNames.isEmpty())voiceSweep(e,0);});}catch(Throwable err){App.app().main.post(()->{if(gen==generation&&!destroyed&&!isFinishing()){if(!rescuePlayback())error(e.future&&!e.airDate.isEmpty()?"Серия "+number(e.number)+": "+e.airDate:"Серия сейчас недоступна. Попробуйте другую озвучку");}});}});}
+    private void loadEpisode(Anime.Episode e){if(e==null){error("Серия не найдена");return;}if(e.hasContent()){e.future=false;}else{int aired=anime!=null?anime.episodesAired:(playback!=null&&playback.video!=null?playback.video.episodesAired:0);boolean isFuture=anime!=null&&!anime.finished()&&aired>0&&e.number>aired+0.001;if(isFuture){e.future=true;}else if(anime!=null&&(anime.finished()||(aired>0&&e.number<=aired+0.001))){e.future=false;}}if(playing&&player!=null&&player.getCurrentPosition()>1500)save(true);dubbing="";yummyVersion="";currentQualities=new ArrayList<>();resetFrameDownloads();stopMedia();episode=e;wantedEpisode=e.number;seekMs=resumeFor(e.number);browserTime=0;browserDuration=0;playing=false;openingSkipped=false;rescueTries=0;rescueTried.clear();currentVariantKey="";playbackTasks.cancel();int gen=++generation;showLoading("Готовим серию "+number(e.number),"");if(status!=null)status.setText("Открываем серию "+number(e.number)+"…");armLoadWatchdog(gen);final String ownVoice=App.app().store.voiceFor(anime);final String preferredVoice=ownVoice.isEmpty()?App.app().store.voicePreference():ownVoice;final boolean strictVoice=App.app().store.onlyPreferredVoice()&&!ApiRepository.voiceKey(preferredVoice).isEmpty();final Anime parentAnime=anime!=null?anime:(playback!=null?playback.video:null);playbackTask(()->{try{App.app().api.ensureEpisodeReady(parentAnime,e);Anime.Variant primary=preferredVariant(e);SmartVideoOpener.Resolved res=SmartVideoOpener.resolveFast(App.app().api,parentAnime,e,primary,preferredVoice,strictVoice,null,true);App.app().main.post(()->{if(gen!=generation||episode!=e||destroyed||isFinishing())return;setup=true;ArrayList<String> vNames=new ArrayList<>();int selected=buildVoiceGroups(e,vNames);int labelIndex=selectors.indexOfChild(voiceSelect)-1;if(!vNames.isEmpty()){voiceSelect.setVisibility(View.VISIBLE);if(labelIndex>=0)selectors.getChildAt(labelIndex).setVisibility(View.VISIBLE);activeVoiceIndex=selected;voiceSelect.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,vNames));voiceSelect.setSelection(Math.max(0,Math.min(selected,vNames.size()-1)));}else{voiceSelect.setVisibility(View.GONE);if(labelIndex>=0)selectors.getChildAt(labelIndex).setVisibility(View.GONE);}TreeMap<Integer,String> readyStreams=res!=null?res.streams:null;Anime.Variant readyVariant=res!=null?res.variant:null;if(readyVariant!=null&&readyStreams!=null&&!readyStreams.isEmpty()){setup=false;startResolvedVariant(readyVariant,readyStreams);}else if(readyStreams!=null&&!readyStreams.isEmpty()){dubbing=playback!=null&&playback.initialVoice!=null&&!playback.initialVoice.isEmpty()?playback.initialVoice:"";if(dubbing.isEmpty()&&playback!=null&&playback.video!=null)dubbing=ApiRepository.sourceVoice(playback.video.source);if(dubbing.isEmpty()&&anime!=null&&anime.studio!=null&&!anime.studio.trim().isEmpty())dubbing=ApiRepository.voiceTitle(anime.studio);if(dubbing.isEmpty())dubbing=ApiRepository.voiceTitle(e.name);if(dubbing.isEmpty()||dubbing.equalsIgnoreCase("null")||dubbing.equalsIgnoreCase("undefined")||dubbing.toLowerCase(Locale.ROOT).contains("прямой поток")||dubbing.equalsIgnoreCase("Tsuyu Direct"))dubbing="Оригинал";yummyVersion="";updateDownloadButton();setup=false;playVariantNative(readyStreams);}else if(strictVoice){setup=false;Anime.Variant strictVariant=preferredVariant(e);if(strictVariant!=null)showVariant(strictVariant);else error(e.future&&!e.airDate.isEmpty()?"Серия "+number(e.number)+": "+e.airDate:"Для выбранной озвучки пока нет видео");}else{setup=false;if(!rescuePlayback())error(e.future&&!e.airDate.isEmpty()?"Серия "+number(e.number)+": "+e.airDate:"Для этой серии пока нет доступного видео");}updateNext();if(vNames.isEmpty())voiceSweep(e,0);});}catch(Throwable err){App.app().main.post(()->{if(gen==generation&&!destroyed&&!isFinishing()){if(!rescuePlayback())error(e.future&&!e.airDate.isEmpty()?"Серия "+number(e.number)+": "+e.airDate:"Серия сейчас недоступна. Попробуйте другую озвучку");}});}});}
     private boolean preferVariantPlayback(Anime.Episode e){return e!=null&&!e.variants.isEmpty();}
     private Anime.Variant preferredVariant(Anime.Episode e){if(e==null)return null;ArrayList<Anime.Variant> snap=SmartVideoOpener.snapshotVariants(e);if(snap.isEmpty())return null;SecureStore store=App.app().store;String own=store.voiceFor(anime);String preferred=own.isEmpty()?store.voicePreference():own;boolean strict=store.onlyPreferredVoice()&&!ApiRepository.voiceKey(preferred).isEmpty();Anime.Variant first=null,favorite=null;for(Anime.Variant v:SourceEngine.sortVariants(snap)){if(v==null)continue;String vName=ApiRepository.voiceTitle(v.name.isEmpty()?v.label():v.name);if(vName.equalsIgnoreCase("null")||vName.equalsIgnoreCase("undefined")||vName.toLowerCase(Locale.ROOT).contains("прямой поток")||vName.equalsIgnoreCase("Tsuyu Direct"))continue;if(first==null)first=v;String raw=v.name+" "+v.displayName+" "+v.player;if(store.voicePriority(raw)>=0&&favorite==null)favorite=v;if(!preferred.isEmpty()&&(preferred.startsWith("src:")?preferred.equals("src:"+SourceEngine.sourceId(v.player)):ApiRepository.voiceMatches(preferred,raw)))return v;}if(strict)return null;return favorite!=null?favorite:first;}
     private void startResolvedVariant(Anime.Variant v,TreeMap<Integer,String> streams){if(v==null||streams==null||streams.isEmpty()){if(!rescuePlayback())error("Эта озвучка сейчас не открылась");return;}dubbing=ApiRepository.voiceTitle(v.name.isEmpty()?v.label():v.name);if(dubbing.isEmpty()||dubbing.equalsIgnoreCase("null")||dubbing.equalsIgnoreCase("undefined"))dubbing=ApiRepository.cleanLabel(v.name);if(dubbing.equalsIgnoreCase("null")||dubbing.equalsIgnoreCase("undefined")||dubbing.toLowerCase(Locale.ROOT).contains("прямой поток")||dubbing.equalsIgnoreCase("Tsuyu Direct"))dubbing="";if(dubbing.isEmpty())dubbing="Оригинал";yummyVersion=ApiRepository.cleanLabel(v.player);updateDownloadButton();if(episode!=null){episode.openingStart=v.openingStart;episode.openingEnd=v.openingEnd;}String safe=SmartVideoOpener.variantKey(v);currentUrl=safe;currentVariantKey=safe;nativeMode=false;yummyFrame=false;trustedKodik=false;syncVideoOutput();if(web!=null)web.setVisibility(View.GONE);playVariantNative(streams);}
-    private void showVariant(Anime.Variant v){if(v==null){error("Эта озвучка сейчас не открылась");return;}dubbing=ApiRepository.voiceTitle(v.name.isEmpty()?v.label():v.name);if(dubbing.isEmpty()||dubbing.equalsIgnoreCase("null")||dubbing.equalsIgnoreCase("undefined"))dubbing=ApiRepository.cleanLabel(v.name);if(dubbing.equalsIgnoreCase("null")||dubbing.equalsIgnoreCase("undefined")||dubbing.toLowerCase(Locale.ROOT).contains("прямой поток")||dubbing.equalsIgnoreCase("Tsuyu Direct"))dubbing="";if(dubbing.isEmpty())dubbing="Оригинал";yummyVersion=ApiRepository.cleanLabel(v.player);updateDownloadButton();if(episode!=null){episode.openingStart=v.openingStart;episode.openingEnd=v.openingEnd;}String safe=SmartVideoOpener.variantKey(v);if(safe.isEmpty()){error("Эта озвучка сейчас не открылась");return;}playbackTasks.cancel();int gen=++generation;currentUrl=safe;currentVariantKey=safe;nativeMode=false;yummyFrame=false;trustedKodik=false;syncVideoOutput();if(web!=null)web.setVisibility(View.GONE);TreeMap<Integer,String> instant=App.app().api.peekCachedStreams(v.url);if(instant!=null&&!instant.isEmpty()){playVariantNative(instant);return;}showLoading("Готовим озвучку","");if(status!=null)status.setText("Готовим озвучку…");armLoadWatchdog(gen);String expected=safe;final Anime.Episode epSnap=episode;playbackTask(()->{try{SmartVideoOpener.Resolved res=SmartVideoOpener.resolveSameVoice(App.app().api,epSnap,v,5000L);final TreeMap<Integer,String> resolved=res!=null?res.streams:null;final Anime.Variant win=res!=null&&res.variant!=null?res.variant:v;App.app().main.post(()->{if(gen!=generation||destroyed||isFinishing()||!expected.equals(currentUrl))return;if(resolved!=null&&!resolved.isEmpty()){String wk=SmartVideoOpener.variantKey(win);if(!wk.isEmpty())currentVariantKey=wk;playVariantNative(resolved);}else if(!rescuePlayback())error("Эта озвучка сейчас не открылась");});}catch(Throwable ignored){App.app().main.post(()->{if(gen==generation&&!destroyed&&!isFinishing()&&expected.equals(currentUrl)&&!rescuePlayback())error("Эта озвучка сейчас не открылась");});}});}
+    private void showVariant(Anime.Variant v){
+        if(v==null){error("Эта озвучка сейчас не открылась");return;}
+        dubbing=ApiRepository.voiceTitle(v.name.isEmpty()?v.label():v.name);
+        if(dubbing.isEmpty()||dubbing.equalsIgnoreCase("null")||dubbing.equalsIgnoreCase("undefined"))dubbing=ApiRepository.cleanLabel(v.name);
+        if(dubbing.equalsIgnoreCase("null")||dubbing.equalsIgnoreCase("undefined")||dubbing.toLowerCase(Locale.ROOT).contains("прямой поток")||dubbing.equalsIgnoreCase("Tsuyu Direct"))dubbing="";
+        if(dubbing.isEmpty())dubbing="Оригинал";
+        yummyVersion=ApiRepository.cleanLabel(v.player);
+        updateDownloadButton();
+        if(episode!=null){episode.openingStart=v.openingStart;episode.openingEnd=v.openingEnd;}
+        String safe=SmartVideoOpener.variantKey(v);
+        if(safe.isEmpty()){error("Эта озвучка сейчас не открылась");return;}
+        playbackTasks.cancel();
+        int gen=++generation;
+        stopWebPlayback();
+        currentUrl=safe;
+        currentVariantKey=safe;
+        nativeMode=false;
+        syncVideoOutput();
+        TreeMap<Integer,String> instant=App.app().api.peekCachedStreams(v.url);
+        if(instant!=null&&!instant.isEmpty()){playVariantNative(instant);return;}
+        showLoading("Готовим озвучку","");
+        if(status!=null)status.setText("Готовим озвучку…");
+        armLoadWatchdog(gen);
+        String expected=safe;
+        final Anime.Episode epSnap=episode;
+        final boolean kodikFrame=usesKodikFrame(safe,v.player);
+        playbackTask(()->{
+            try{
+                SmartVideoOpener.Resolved res=SmartVideoOpener.resolveSameVoice(App.app().api,epSnap,v,5000L);
+                final TreeMap<Integer,String> resolved=res!=null?res.streams:null;
+                final Anime.Variant win=res!=null&&res.variant!=null?res.variant:v;
+                App.app().main.post(()->{
+                    if(gen!=generation||destroyed||isFinishing()||!expected.equals(currentUrl))return;
+                    if(resolved!=null&&!resolved.isEmpty()){
+                        String wk=SmartVideoOpener.variantKey(win);
+                        if(!wk.isEmpty())currentVariantKey=wk;
+                        playVariantNative(resolved);
+                    }else if(!showWeb(expected,kodikFrame)&&!rescuePlayback()){
+                        error("Эта озвучка сейчас не открылась");
+                    }
+                });
+            }catch(Throwable ignored){
+                App.app().main.post(()->{
+                    if(gen==generation&&!destroyed&&!isFinishing()&&expected.equals(currentUrl)
+                            &&!showWeb(expected,kodikFrame)&&!rescuePlayback())
+                        error("Эта озвучка сейчас не открылась");
+                });
+            }
+        });
+    }
+    private static boolean usesKodikFrame(String url,String player){
+        String kodik=Src.u(124);
+        return kodik.equals(SourceEngine.sourceId(player))||kodik.equals(SourceEngine.sourceId(url));
+    }
+    private static String newBridgeNonce(){
+        byte[] bytes=new byte[24];
+        BRIDGE_RANDOM.nextBytes(bytes);
+        char[] hex="0123456789abcdef".toCharArray();
+        char[] out=new char[bytes.length*2];
+        for(int i=0;i<bytes.length;i++){
+            int value=bytes[i]&0xff;
+            out[i*2]=hex[value>>>4];
+            out[i*2+1]=hex[value&0x0f];
+        }
+        return new String(out);
+    }
     private boolean rescuePlayback(){if(offlineId!=null||episode==null||destroyed||isFinishing()||rescueTries>=6)return false;if(currentUrl!=null&&!currentUrl.isEmpty())App.app().api.invalidateStreams(currentUrl);rescueTries++;SourceEngine.record(activeSourceId(),false,0,0,0,quality);if(status!=null)status.setText("Подбираем другой рабочий вариант…");try{if(nativeMode&&currentQualities.size()>1){int curIdx=-1;for(int i=0;i<currentQualities.size();i++)if(currentQualities.get(i).key==quality){curIdx=i;break;}if(curIdx>=0&&curIdx+1<currentQualities.size()){QualityPlus.QualityOption lower=currentQualities.get(curIdx+1);if(lower.url!=null&&!lower.url.equals(currentUrl)){seekMs=player==null?seekMs:(int)player.getCurrentPosition();quality=lower.key;activeQualityIndex=curIdx+1;if(qualitySelect!=null){setup=true;qualitySelect.setSelection(curIdx+1);setup=false;}playNative(lower.url);return true;}}}String current=currentVariantKey==null?"":currentVariantKey;if(!current.isEmpty())rescueTried.add(current);String ownVoice=App.app().store.voiceFor(anime);String pref=ownVoice.isEmpty()?App.app().store.voicePreference():ownVoice;String activeVoice=ApiRepository.voiceTitle(dubbing);if(!activeVoice.isEmpty())pref=activeVoice;Anime.Variant pick=rescuePick(current,pref,false,true);if(pick==null)pick=rescuePick(current,pref,false,false);if(pick==null)pick=rescuePick(current,"",false,false);if(pick!=null){String pickKey=SmartVideoOpener.variantKey(pick);if(!pickKey.isEmpty())rescueTried.add(pickKey);seekMs=nativeMode&&player!=null?(int)player.getCurrentPosition():browserTime*1000;showVariant(pick);return true;}Anime parent=anime!=null?anime:(playback!=null?playback.video:null);if(parent!=null&&rescueTries<=3){showLoading("Подбираем источник…","");if(status!=null)status.setText("Ищем серию в других источниках…");playbackTasks.cancel();final int gen=++generation;armLoadWatchdog(gen);final Anime.Episode epRef=episode;final String fallbackPref=pref;final HashSet<String> triedSnap=new HashSet<>(rescueTried);playbackTask(()->{SmartVideoOpener.Resolved res=SmartVideoOpener.resolveFast(App.app().api,parent,epRef,null,fallbackPref,false,triedSnap,true);App.app().main.post(()->{if(gen!=generation||destroyed||isFinishing()||episode!=epRef)return;setup=true;ArrayList<String> vNames=new ArrayList<>();int selected=buildVoiceGroups(epRef,vNames);int labelIndex=selectors.indexOfChild(voiceSelect)-1;if(!vNames.isEmpty()){voiceSelect.setVisibility(View.VISIBLE);if(labelIndex>=0)selectors.getChildAt(labelIndex).setVisibility(View.VISIBLE);voiceSelect.setAdapter(new ArrayAdapter<>(A2.this,android.R.layout.simple_spinner_dropdown_item,vNames));voiceSelect.setSelection(Math.max(0,Math.min(selected,vNames.size()-1)));}setup=false;if(res!=null&&res.streams!=null&&!res.streams.isEmpty()){if(res.variant!=null){String pk=SmartVideoOpener.variantKey(res.variant);if(!pk.isEmpty())rescueTried.add(pk);startResolvedVariant(res.variant,res.streams);}else{playVariantNative(res.streams);}}else{error(epRef.future&&!epRef.airDate.isEmpty()?"Серия "+number(epRef.number)+": "+epRef.airDate:"Серия сейчас недоступна. Попробуйте другую озвучку");}});});return true;}}catch(Throwable ignored){}return false;}
     // Tsuyu 1.22: выбор rescue-кандидата. Уже пробованные URL пропускаем (не ходим
     // по кругу), при otherHostOnly сначала пробуем ДРУГОЙ хост — другой источник.
@@ -183,7 +250,20 @@ public final class A2 extends AppCompatActivity {
     private static String rescueHost(String url){try{String h=Uri.parse(url).getHost();return h==null?"":h.toLowerCase(Locale.ROOT);}catch(Exception e){return "";}}
     private void softSave(){long now=System.currentTimeMillis();if(now-lastSoftSaved<2000L)return;lastSoftSaved=now;save(false);}
     private void maybePrewarmNextThrottled(){long now=System.currentTimeMillis();if(now-lastPrewarmAt<12000L)return;lastPrewarmAt=now;maybePrewarmNext();}
-    private void destroyWebForNative(){try{if(web!=null){web.stopLoading();web.loadUrl("about:blank");web.removeAllViews();web.destroy();web=null;}}catch(Exception ignored){}}
+    private void destroyWebForNative(){
+        WebView old=web;
+        if(old==null)return;
+        web=null;
+        webGeneration=-1;
+        bridgeNonce="";
+        try{old.removeJavascriptInterface("YoruPlayback");old.stopLoading();old.onPause();old.loadUrl("about:blank");}catch(Throwable ignored){}
+        try{
+            android.view.ViewParent parent=old.getParent();
+            if(parent instanceof android.view.ViewGroup)((android.view.ViewGroup)parent).removeView(old);
+            old.removeAllViews();
+            old.destroy();
+        }catch(Throwable ignored){}
+    }
     private void maybePrewarmNext(){if(destroyed||offlineId!=null||episode==null||playback==null||playback.video==null||!nativeMode||player==null||!player.isPlaying())return;long duration=player.getDuration(),position=player.getCurrentPosition();if(duration!=C.TIME_UNSET&&duration>0){if(position<Math.min(duration*7/10,Math.max(0,duration-150000)))return;}else if(position<600000)return;Anime.Episode nextEpisode=null;for(Anime.Episode row:playback.video.episodeList)if(row!=null&&row.isPlayable()&&row.number>wantedEpisode+0.001){nextEpisode=row;break;}if(nextEpisode==null||anime==null)return;String key=anime.key()+":"+activeSourceId()+":"+number(nextEpisode.number);if(key.equals(prewarmKey))return;prewarmKey=key;SmartVideoOpener.prewarmEpisode(this,anime,playback,nextEpisode.number,dubbing);}
     private String speedLabel(){return speed==Math.round(speed)?String.format(Locale.US,"%.0f×",speed):String.format(Locale.US,"%.2f×",speed).replace(".00","");}
     private void cycleSpeed(){float[] values={1f,1.1f,1.25f,1.5f,1.75f,2f,2.25f,2.5f};int index=0;for(int i=0;i<values.length;i++)if(Math.abs(values[i]-speed)<0.01f){index=i;break;}speed=values[(index+1)%values.length];App.app().store.playbackSpeed(speed);if(player!=null)player.setPlaybackSpeed(speed);if(speedButton!=null)speedButton.setText(speedLabel());Ui.toast(this,"Скорость "+speedLabel());}
@@ -193,24 +273,200 @@ public final class A2 extends AppCompatActivity {
     private void flashSeekWave(boolean left,int seconds){if(vb==null)return;View v=left?vb.playerSeekLeft:vb.playerSeekRight;TextView tv=left?vb.playerSeekLeftText:vb.playerSeekRightText;tv.setText((left?"−":"+")+seconds+" с");v.bringToFront();v.animate().cancel();v.setVisibility(View.VISIBLE);v.setAlpha(0.92f);v.animate().alpha(0f).setStartDelay(360L).setDuration(260L).withEndAction(()->v.setVisibility(View.GONE)).start();}
     private void playVariantNative(TreeMap<Integer,String> streams){if(streams==null||streams.isEmpty()){error("Текущая озвучка пока не открылась во встроенном просмотре");return;}if(episode!=null){synchronized(episode){episode.streams.clear();episode.streams.putAll(streams);}}bindStreamQualities(streams);if(status!=null)status.setText(nativeStatus());String chosenUrl=streams.get(quality);if((chosenUrl==null||chosenUrl.isEmpty())&&!currentQualities.isEmpty()){QualityPlus.QualityOption first=currentQualities.get(0);quality=first.key;chosenUrl=first.url;}playNative(chosenUrl);}
     private void playNative(String url){if(destroyed||isFinishing()||player==null)return;if(url==null||url.trim().isEmpty()){if(!rescuePlayback())error("Поток видео недоступен");return;}destroyWebForNative();resetFrameDownloads();stopMedia();currentUrl=url;nativeMode=true;updatePlayerControls();if(status!=null&&offlineId==null)status.setText(nativeStatus());syncVideoOutput();if(web!=null)web.setVisibility(View.GONE);showLoading("Запуск видео","");armLoadWatchdog(generation);int capH=QualityPlus.normalizeActual(quality);PlaybackEngine.applyQuality(player,capH,App.app().savingMobile());String epLabel="Серия "+number(wantedEpisode)+(dubbing!=null&&!dubbing.isEmpty()?" · "+dubbing:"");MediaItem mediaItem=PlaybackEngine.withMetadata(DownloadHub.item(url),anime!=null?YoruBrain.title(anime):"",epLabel,anime!=null?anime.poster:"");if(mediaItem==null){if(!rescuePlayback())error("Не удалось подготовить поток");return;}androidx.media3.exoplayer.source.MediaSource source=new DefaultMediaSourceFactory(App.app().mediaCache.onlineFactoryFor(url)).createMediaSource(mediaItem);long startPos=seekMs;seekMs=0;try{if(startPos>0)player.setMediaSource(source,startPos);else player.setMediaSource(source);player.setPlaybackSpeed(speed);player.prepare();player.play();}catch(Throwable err){if(!rescuePlayback())error("Не удалось запустить воспроизведение");}}
-    private void showWeb(String url,boolean external){if(rescuePlayback())return;loading.setVisibility(View.GONE);error("Этот вариант сейчас недоступен");}
-
-    private String downloadButtonTitle(){if(offlineId!=null)return "Скачана";return "Скачать";}
-    private void updateDownloadButton(){if(downloadButton!=null)downloadButton.setText(downloadButtonTitle());}
-    private void downloadCurrent(){if(offlineId!=null)return;if(nativeMode&&episode!=null&&!dubbing.isEmpty()&&!episode.streams.isEmpty())DownloadActions.prepareNativeCurrent(this,anime,playback,wantedEpisode,episode,dubbing,yummyVersion);else if(nativeMode)DownloadActions.prepare(this,anime,playback,wantedEpisode);else if(!frameDownloadUrls().isEmpty())DownloadActions.prepareFrameUrls(this,anime,wantedEpisode,dubbing,frameDownloadUrls());else DownloadActions.prepare(this,anime,playback,wantedEpisode);}
-    private ArrayList<String> frameDownloadUrls(){synchronized(capturedDownloads){return new ArrayList<>(capturedDownloads.values());}}
-    private void resetFrameDownloads(){synchronized(capturedDownloads){capturedDownloads.clear();}updateDownloadButton();}
-    private void captureDownloadCandidate(String raw){String safe=ApiRepository.safeUrl(raw);if(safe.isEmpty())return;if(VideoResolver.downloadable(safe))addFrameDownload(safe);}
-    private void addFrameDownload(String safe){safe=ApiRepository.safeUrl(safe);if(safe.isEmpty())return;boolean first=false;synchronized(capturedDownloads){first=capturedDownloads.isEmpty();if(capturedDownloads.size()<80)capturedDownloads.put(safe,safe);}if(first)App.app().main.post(()->{if(!destroyed&&!nativeMode&&downloadButton!=null){updateDownloadButton();status.setText("Внешний просмотр · вариант для скачивания найден");}});}
-    private void configureWeb(){if(web==null)return;WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setDatabaseEnabled(false);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);s.setGeolocationEnabled(false);s.setMediaPlaybackRequiresUserGesture(false);s.setSafeBrowsingEnabled(true);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);s.setLoadWithOverviewMode(true);s.setUseWideViewPort(true);CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,true);web.setDownloadListener((u,ua,cd,mime,len)->Ui.toast(this,"Загрузка из внешнего просмотра отключена"));web.setWebViewClient(new WebViewClient(){
-        @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){String m=request.getMethod();if(m==null||m.equalsIgnoreCase("GET")||m.equalsIgnoreCase("HEAD"))captureDownloadCandidate(request.getUrl().toString());return null;}
-        @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){String u=request.getUrl().toString();if(u.equals("about:blank"))return false;if(ApiRepository.safeUrl(u).isEmpty())return true;if(request.isForMainFrame()&&!allowedNavigation(request.getUrl()))return true;return false;}
-        @Override public void onReceivedSslError(WebView v,SslErrorHandler handler,SslError error){handler.cancel();if(!A2.this.rescuePlayback())A2.this.error("Не удалось безопасно подключиться к просмотру");}
-        @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError error){if(req.isForMainFrame()&&!req.getUrl().toString().equals("about:blank")&&!A2.this.rescuePlayback())A2.this.error("Просмотр не загрузился Попробуйте другую озвучку");}
-        @Override public void onPageFinished(WebView v,String url){if(destroyed||nativeMode||url.equals("about:blank"))return;loading.setVisibility(View.GONE);if(yummyFrame)status.setText("Внешний просмотр · серия "+number(wantedEpisode));}
-    });web.setWebChromeClient(new WebChromeClient(){@Override public boolean onCreateWindow(WebView v,boolean dialog,boolean user,Message msg){return false;}@Override public void onPermissionRequest(PermissionRequest request){request.deny();}@Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback cb){cb.invoke(origin,false,false);}@Override public void onShowCustomView(View view,CustomViewCallback callback){if(customView!=null){callback.onCustomViewHidden();return;}ViewGroup decor=(ViewGroup)getWindow().getDecorView();oldSystemUi=decor.getSystemUiVisibility();oldOrientation=getRequestedOrientation();customView=view;customCallback=callback;overlayRoot=new FrameLayout(A2.this);overlayRoot.setBackgroundColor(Color.BLACK);overlayRoot.setKeepScreenOn(true);overlayRoot.addView(view,new FrameLayout.LayoutParams(-1,-1));decor.addView(overlayRoot,new FrameLayout.LayoutParams(-1,-1));attachControls(overlayRoot);getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);immersive();}@Override public void onHideCustomView(){hideCustom();}});}
-    private boolean allowedNavigation(Uri target){if(target.toString().startsWith(YummyFrame.BASE))return true;String host=target.getHost();if(host==null)return false;host=host.toLowerCase(Locale.ROOT);String original=Uri.parse(currentUrl).getHost();if(host.equals(original))return true;String[] suffixes=Src.u(103).split(",");for(String h:suffixes)if(host.equals(h)||host.endsWith("."+h))return true;return false;}
-    private final class PlaybackBridge {@JavascriptInterface public void onEvent(String payload){if(payload==null||payload.length()>3000||destroyed||!yummyFrame)return;try{JSONObject j=new JSONObject(payload);final String nonce=j.optString("n");if(!bridgeNonce.equals(nonce))return;final String kind=j.optString("kind");if(kind.equals("ready")){App.app().main.post(()->{if(!destroyed&&yummyFrame&&bridgeNonce.equals(nonce)){loading.setVisibility(View.GONE);status.setText("Внешний просмотр · серия "+number(wantedEpisode));SourceEngine.record(activeSourceId(),true,0,playback==null||playback.video==null?0:playback.video.episodeList.size(),episode==null?0:episode.variants.size(),0);}});return;}if(!trustedKodik)return;if(kind.equals("state")){boolean active=j.optBoolean("playing");App.app().main.post(()->{if(destroyed||!yummyFrame||!bridgeNonce.equals(nonce))return;webActuallyPlaying=active;if(active)playing=true;save(true);});}else if(kind.equals("time")){long now=SystemClock.elapsedRealtime();if(now-lastBridge<400)return;lastBridge=now;double t=j.optDouble("time",-1),d=j.optDouble("duration",-1);if(!Double.isFinite(t)||!Double.isFinite(d)||t<0||d<1||d>100000||t>d+5)return;boolean active=j.optBoolean("playing");App.app().main.post(()->{if(destroyed||!yummyFrame||!bridgeNonce.equals(nonce))return;browserTime=(int)t;browserDuration=(int)d;webActuallyPlaying=active;if(active)playing=true;save(false);});}else if(kind.equals("episode")){double ep=j.optDouble("episode",-1);if(ep<0||ep>100000||!Double.isFinite(ep))return;App.app().main.post(()->{if(destroyed||!yummyFrame||!bridgeNonce.equals(nonce))return;if(Math.abs(ep-wantedEpisode)>.001){wantedEpisode=ep;browserTime=0;browserDuration=0;if(playback!=null&&playback.video!=null)for(int i=0;i<playback.video.episodeList.size();i++){Anime.Episode found=playback.video.episodeList.get(i);if(Double.compare(found.number,ep)==0){episode=found;setup=true;episodeSelect.setSelection(i);setup=false;break;}}}status.setText("Внешний просмотр · серия "+number(ep));});}else if(kind.equals("url")){String u=j.optString("url","");App.app().main.post(()->{if(!destroyed&&bridgeNonce.equals(nonce))captureDownloadCandidate(u);});}else if(kind.equals("ended")){App.app().main.post(()->{if(!destroyed&&bridgeNonce.equals(nonce)&&playback!=null&&playback.video!=null&&App.app().autoNextAllowed())move(1);});}}catch(Exception ignored){}}}
+    private WebView ensurePlayerWebView(){
+        if(stage==null)return null;
+        if(web==null){
+            web=new WebView(this);
+            web.setBackgroundColor(Color.BLACK);
+            web.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+            web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            web.setVerticalScrollBarEnabled(false);
+            web.setHorizontalScrollBarEnabled(false);
+            configureWeb();
+        }
+        if(web.getParent()!=stage){
+            android.view.ViewParent parent=web.getParent();
+            if(parent instanceof android.view.ViewGroup)((android.view.ViewGroup)parent).removeView(web);
+            stage.addView(web,Math.min(1,stage.getChildCount()),new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        }
+        return web;
+    }
+    private boolean isCurrentWeb(WebView view){
+        return !destroyed&&view!=null&&view==web&&!nativeMode&&webGeneration==generation;
+    }
+    private void stopWebPlayback(){
+        bridgeNonce="";
+        webGeneration=-1;
+        webActuallyPlaying=false;
+        webPausedByLife=false;
+        yummyFrame=false;
+        trustedKodik=false;
+        if(web!=null){
+            try{web.removeJavascriptInterface("YoruPlayback");web.stopLoading();web.onPause();web.loadUrl("about:blank");web.setVisibility(View.GONE);}catch(Throwable ignored){}
+        }
+    }
+    private boolean showWeb(String url,boolean kodikFrame){
+        String safe=ApiRepository.safeUrl(url);
+        if(safe.isEmpty()||stage==null)return false;
+        stopWebPlayback();
+        nativeMode=false;
+        if(player!=null){try{player.pause();player.stop();player.clearMediaItems();}catch(Throwable ignored){}}
+        yummyFrame=kodikFrame;
+        trustedKodik=kodikFrame;
+        webActuallyPlaying=false;
+        playing=false;
+        currentUrl=safe;
+        currentVariantKey=safe;
+        resetFrameDownloads();
+        final WebView target;
+        try{target=ensurePlayerWebView();}catch(Throwable ignored){destroyWebForNative();return false;}
+        if(target==null)return false;
+        webGeneration=generation;
+        target.setVisibility(View.VISIBLE);
+        if(video!=null)video.setVisibility(View.GONE);
+        if(glView!=null){try{glView.onPause();}catch(Throwable ignored){}glView.setVisibility(View.GONE);}
+        showLoading("Открываем плеер","");
+        if(status!=null)status.setText("Подключаем внешний плеер…");
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        armLoadWatchdog(generation);
+        try{
+            if(kodikFrame){
+                bridgeNonce=newBridgeNonce();
+                target.addJavascriptInterface(new PlaybackBridge(),"YoruPlayback");
+                int startSeconds=Math.max(0,seekMs>0?seekMs/1000:browserTime);
+                target.loadDataWithBaseURL(YummyFrame.BASE,
+                        YummyFrame.html(safe,bridgeNonce,startSeconds,wantedEpisode),
+                        "text/html","UTF-8",null);
+            }else{
+                target.loadUrl(safe);
+            }
+            updatePlayerControls();
+            return true;
+        }catch(Throwable ignored){
+            destroyWebForNative();
+            loading.setVisibility(View.GONE);
+            return false;
+        }
+    }
+    private void configureWeb(){
+        if(web==null)return;
+        WebSettings settings=web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setGeolocationEnabled(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setSafeBrowsingEnabled(true);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        String userAgent=settings.getUserAgentString();
+        if(userAgent==null||userAgent.trim().isEmpty())
+            userAgent="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+        else userAgent=userAgent.replace("; wv","").replace("Version/4.0 ","");
+        settings.setUserAgentString(userAgent);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web,true);
+        web.setDownloadListener((u,ua,cd,mime,len)->Ui.toast(this,"Загрузка из внешнего просмотра отключена"));
+        web.setWebViewClient(new WebViewClient(){
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
+                if(request==null||request.getUrl()==null)return null;
+                String method=request.getMethod();
+                if(isCurrentWeb(view)&&(method==null||method.equalsIgnoreCase("GET")||method.equalsIgnoreCase("HEAD")))
+                    captureDownloadCandidate(request.getUrl().toString());
+                return null;
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){
+                if(request==null||request.getUrl()==null)return true;
+                String target=request.getUrl().toString();
+                if(target.equals("about:blank"))return false;
+                if(ApiRepository.safeUrl(target).isEmpty())return true;
+                if(request.isForMainFrame()&&request.hasGesture()&&!request.isRedirect()
+                        &&!allowedNavigation(request.getUrl()))return true;
+                return false;
+            }
+            @Override public void onPageStarted(WebView view,String pageUrl,Bitmap favicon){
+                if(!isCurrentWeb(view)||"about:blank".equals(pageUrl))return;
+                if(loading!=null)loading.setVisibility(View.VISIBLE);
+                if(status!=null)status.setText("Подключаем внешний плеер…");
+            }
+            @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error){
+                handler.cancel();
+                if(isCurrentWeb(view)){
+                    clearLoadWatchdog();
+                    if(!rescuePlayback())A2.this.error("Не удалось безопасно подключиться к плееру");
+                }
+            }
+            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){
+                if(request==null||request.getUrl()==null||!isCurrentWeb(view)||!request.isForMainFrame()||"about:blank".equals(request.getUrl().toString()))return;
+                clearLoadWatchdog();
+                if(loading!=null)loading.setVisibility(View.GONE);
+                if(!rescuePlayback())A2.this.error("Внешний плеер не загрузился. Попробуйте другой вариант");
+            }
+            @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse response){
+                if(request==null||!isCurrentWeb(view)||!request.isForMainFrame()||response==null||response.getStatusCode()<400)return;
+                clearLoadWatchdog();
+                if(loading!=null)loading.setVisibility(View.GONE);
+                if(!rescuePlayback())A2.this.error("Внешний плеер вернул HTTP "+response.getStatusCode());
+            }
+            @Override public void onPageFinished(WebView view,String pageUrl){
+                if(!isCurrentWeb(view)||pageUrl==null||"about:blank".equals(pageUrl))return;
+                if(yummyFrame&&pageUrl.startsWith(YummyFrame.BASE))return;
+                clearLoadWatchdog();
+                if(loading!=null)loading.setVisibility(View.GONE);
+                if(status!=null)status.setText("Внешний просмотр · серия "+number(wantedEpisode));
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean user,Message resultMsg){return false;}
+            @Override public void onPermissionRequest(PermissionRequest request){request.deny();}
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback callback){callback.invoke(origin,false,false);}
+            @Override public void onShowCustomView(View view,CustomViewCallback callback){
+                if(customView!=null){callback.onCustomViewHidden();return;}
+                ViewGroup decor=(ViewGroup)getWindow().getDecorView();
+                oldSystemUi=decor.getSystemUiVisibility();
+                oldOrientation=getRequestedOrientation();
+                customView=view;customCallback=callback;
+                overlayRoot=new FrameLayout(A2.this);overlayRoot.setBackgroundColor(Color.BLACK);overlayRoot.setKeepScreenOn(true);
+                overlayRoot.addView(view,new FrameLayout.LayoutParams(-1,-1));
+                decor.addView(overlayRoot,new FrameLayout.LayoutParams(-1,-1));
+                attachControls(overlayRoot);
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                immersive();
+            }
+            @Override public void onHideCustomView(){hideCustom();}
+        });
+    }
+    private boolean allowedNavigation(Uri target){
+        if(target==null)return false;
+        String value=target.toString();
+        if(value.startsWith(YummyFrame.BASE))return true;
+        if(ApiRepository.safeUrl(value).isEmpty())return false;
+        String host=target.getHost();
+        if(host==null)return false;
+        host=host.toLowerCase(Locale.ROOT);
+        String original=Uri.parse(currentUrl).getHost();
+        if(original!=null){
+            original=original.toLowerCase(Locale.ROOT);
+            if(host.equals(original)||host.endsWith("."+original))return true;
+        }
+        String[] suffixes=Src.u(103).split(",");
+        for(String suffix:suffixes){
+            String allowed=suffix.trim().toLowerCase(Locale.ROOT);
+            if(!allowed.isEmpty()&&(host.equals(allowed)||host.endsWith("."+allowed)))return true;
+        }
+        return false;
+    }
+    private final class PlaybackBridge {@JavascriptInterface public void onEvent(String payload){if(payload==null||payload.length()>3000||destroyed||!yummyFrame)return;try{JSONObject j=new JSONObject(payload);final String nonce=j.optString("n");if(!bridgeNonce.equals(nonce))return;final String kind=j.optString("kind");if(kind.equals("ready")){App.app().main.post(()->{if(!destroyed&&yummyFrame&&bridgeNonce.equals(nonce)&&webGeneration==generation){clearLoadWatchdog();loading.setVisibility(View.GONE);status.setText("Внешний просмотр · серия "+number(wantedEpisode));SourceEngine.record(activeSourceId(),true,0,playback==null||playback.video==null?0:playback.video.episodeList.size(),episode==null?0:episode.variants.size(),0);}});return;}if(!trustedKodik)return;if(kind.equals("state")){boolean active=j.optBoolean("playing");App.app().main.post(()->{if(destroyed||!yummyFrame||!bridgeNonce.equals(nonce))return;webActuallyPlaying=active;if(active)playing=true;save(true);});}else if(kind.equals("time")){long now=SystemClock.elapsedRealtime();if(now-lastBridge<400)return;lastBridge=now;double t=j.optDouble("time",-1),d=j.optDouble("duration",-1);if(!Double.isFinite(t)||!Double.isFinite(d)||t<0||d<1||d>100000||t>d+5)return;boolean active=j.optBoolean("playing");App.app().main.post(()->{if(destroyed||!yummyFrame||!bridgeNonce.equals(nonce))return;browserTime=(int)t;browserDuration=(int)d;webActuallyPlaying=active;if(active)playing=true;save(false);});}else if(kind.equals("episode")){double ep=j.optDouble("episode",-1);if(ep<0||ep>100000||!Double.isFinite(ep))return;App.app().main.post(()->{if(destroyed||!yummyFrame||!bridgeNonce.equals(nonce))return;if(Math.abs(ep-wantedEpisode)>.001){wantedEpisode=ep;browserTime=0;browserDuration=0;if(playback!=null&&playback.video!=null)for(int i=0;i<playback.video.episodeList.size();i++){Anime.Episode found=playback.video.episodeList.get(i);if(Double.compare(found.number,ep)==0){episode=found;setup=true;episodeSelect.setSelection(i);setup=false;break;}}}status.setText("Внешний просмотр · серия "+number(ep));});}else if(kind.equals("url")){String u=j.optString("url","");App.app().main.post(()->{if(!destroyed&&bridgeNonce.equals(nonce))captureDownloadCandidate(u);});}else if(kind.equals("ended")){App.app().main.post(()->{if(!destroyed&&bridgeNonce.equals(nonce)&&playback!=null&&playback.video!=null&&App.app().autoNextAllowed())move(1);});}}catch(Exception ignored){}}}
     private void loadOffline(String id){if(player!=null&&(playing||(nativeMode&&player.getCurrentPosition()>1500)))save(true);stopMedia();Download d=App.app().downloads().get(id);if(d==null||d.state!=Download.STATE_COMPLETED){error("Эта серия ещё не скачана полностью");return;}offlineId=id;offlineDownload=d;JSONObject m=DownloadHub.metadata(d);anime=Anime.from(m.optJSONObject("anime"));wantedEpisode=m.optDouble("episode",1);episode=new Anime.Episode();episode.number=wantedEpisode;episode.id=id;episode.name=m.optString("title","");quality=m.optInt("quality",0);dubbing=ApiRepository.voiceTitle(m.optString("voice",""));title.setText(YoruBrain.title(anime));long intentSeek=getIntent().getLongExtra("seekMs",-1);if(intentSeek>=0){seekMs=(int)intentSeek;getIntent().removeExtra("seekMs");}else{seekMs=resumeFor(wantedEpisode);}nativeMode=true;trustedKodik=false;currentUrl=d.request.uri.toString();syncVideoOutput();if(web!=null)web.setVisibility(View.GONE);selectors.setVisibility(View.GONE);epRow.setVisibility(View.GONE);sourceSelect.setEnabled(false);loading.setVisibility(View.VISIBLE);player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setMaxVideoSize(Integer.MAX_VALUE,Integer.MAX_VALUE).setForceHighestSupportedBitrate(true).setForceLowestBitrate(false).build());String offLabel="Серия "+number(wantedEpisode)+(dubbing!=null&&!dubbing.isEmpty()?" · "+dubbing:"");MediaItem offItem=PlaybackEngine.withMetadata(App.app().downloads().offlineItem(d),anime!=null?YoruBrain.title(anime):"",offLabel,anime!=null?anime.poster:"");androidx.media3.exoplayer.source.MediaSource offSrc=new DefaultMediaSourceFactory(App.app().mediaCache.offlineFactory()).createMediaSource(offItem);long offStart=seekMs;seekMs=0;if(offStart>0)player.setMediaSource(offSrc,offStart);else player.setMediaSource(offSrc);player.setPlaybackSpeed(speed);player.prepare();player.play();prev.setEnabled(App.app().downloads().neighbour(d,-1)!=null);next.setEnabled(App.app().downloads().neighbour(d,1)!=null);prev.setAlpha(prev.isEnabled()?1:.4f);next.setAlpha(next.isEnabled()?1:.4f);status.setText("Офлайн · серия "+number(wantedEpisode));updatePlayerControls();renderEpisodePills();}
     private void updateNext(){if(playback==null||playback.video==null||episode==null){renderNextEpisodes();return;}int i=playback.video.episodeList.indexOf(episode);prev.setEnabled(i>0);prev.setAlpha(i>0?1:.4f);boolean hasNext=false;for(int n=i+1;n<playback.video.episodeList.size();n++)if(playback.video.episodeList.get(n).isPlayable()){hasNext=true;break;}next.setEnabled(i>=0&&hasNext);next.setAlpha(next.isEnabled()?1:.4f);renderNextEpisodes();}
     private void renderEpisodePills(){if(vb==null||epPillAdapter==null)return;if(playback==null||playback.video==null||playback.video.episodeList.isEmpty()){vb.playerSecEpisodes.getRoot().setVisibility(View.GONE);vb.playerEpRv.setVisibility(View.GONE);return;}int total=playback.video.episodeList.size();vb.playerSecEpisodes.getRoot().setVisibility(View.VISIBLE);TsuyuChrome.bindSectionHeader(vb.playerSecEpisodes,"Серии · "+total,total>4?"Все >":"",this::showAllEpisodesSheet);vb.playerEpRv.setVisibility(View.VISIBLE);double curNum=episode!=null?episode.number:wantedEpisode;int activeIdx=epPillAdapter.submit(playback.video.episodeList,curNum);if(activeIdx>=0){final int target=activeIdx;vb.playerEpRv.post(()->vb.playerEpRv.smoothScrollToPosition(target));}}
@@ -235,7 +491,7 @@ public final class A2 extends AppCompatActivity {
     private void updatePipActions(){if(Build.VERSION.SDK_INT>=26&&isInPictureInPictureMode())try{setPictureInPictureParams(pipParams());}catch(Exception ignored){}}
     public static void pipAction(String action){A2 a=active;if(a==null||action==null)return;a.runOnUiThread(()->{if(ACTION_TOGGLE.equals(action))a.togglePlay();else if(ACTION_BACK.equals(action))a.seekBy(-10);else if(ACTION_FORWARD.equals(action))a.seekBy(10);a.updatePipActions();});}
     private void save(boolean force){if(anime==null)return;double ep=episode!=null?episode.number:wantedEpisode;if(ep<=0)ep=1;long now=System.currentTimeMillis();if(!force&&!playing)return;if(!force&&now-lastSaved<2000)return;lastSaved=now;String voiceToSave=!dubbing.isEmpty()?dubbing:App.app().store.voiceFor(anime);if(voiceToSave.isEmpty())voiceToSave=App.app().store.voicePreference();int pos=0,dur=0;if(nativeMode&&player!=null){long p=player.getCurrentPosition();if(p>0)pos=(int)(p/1000);long d=player.getDuration();if(d!=C.TIME_UNSET&&d>0)dur=(int)(d/1000);}else if(browserTime>0||browserDuration>0){pos=browserTime;dur=browserDuration;}if(pos<=0&&lastRecordedPos>0)pos=lastRecordedPos;if(pos>0)lastRecordedPos=pos;if(dur<=0&&lastRecordedDur>0)dur=lastRecordedDur;if(dur>0)lastRecordedDur=dur;if(pos<=0&&seekMs>1000&&!playing)pos=seekMs/1000;if(pos<=0&&dur<=0)return;App.app().store.progress(anime,ep,pos,dur,offlineId!=null?"offline":(mode.isEmpty()?"yoru":mode),voiceToSave,true);W1.refresh(this);}
-    private void stopMedia(){playing=false;trustedKodik=false;yummyFrame=false;webActuallyPlaying=false;bridgeNonce="";if(player!=null){try{player.stop();player.clearMediaItems();}catch(Throwable ignored){}}if(web!=null){try{web.removeJavascriptInterface("YoruPlayback");web.stopLoading();web.loadUrl("about:blank");}catch(Throwable ignored){}}getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
+    private void stopMedia(){playing=false;if(player!=null){try{player.stop();player.clearMediaItems();}catch(Throwable ignored){}}stopWebPlayback();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     private void fullScreen(){if(customView!=null){hideCustom();return;}if(fullPlayer){hideFullPlayer();return;}showFullPlayer();}
     private void applyStageLayout(){if(root==null||vb==null)return;boolean full=fullPlayer||isInPictureInPictureMode();boolean twoPane=!full&&TsuyuMotion.useTwoPanePlayer(this);ConstraintSet cs=new ConstraintSet();cs.clone(root);cs.clear(R.id.player_stage);cs.clear(R.id.player_scroll);if(full){cs.constrainWidth(R.id.player_stage,0);cs.constrainHeight(R.id.player_stage,0);cs.connect(R.id.player_stage,ConstraintSet.START,ConstraintSet.PARENT_ID,ConstraintSet.START);cs.connect(R.id.player_stage,ConstraintSet.END,ConstraintSet.PARENT_ID,ConstraintSet.END);cs.connect(R.id.player_stage,ConstraintSet.TOP,ConstraintSet.PARENT_ID,ConstraintSet.TOP);cs.connect(R.id.player_stage,ConstraintSet.BOTTOM,ConstraintSet.PARENT_ID,ConstraintSet.BOTTOM);cs.setVisibility(R.id.player_scroll,View.GONE);}else if(twoPane){cs.constrainWidth(R.id.player_stage,0);cs.constrainHeight(R.id.player_stage,0);cs.setHorizontalWeight(R.id.player_stage,0.62f);cs.connect(R.id.player_stage,ConstraintSet.START,ConstraintSet.PARENT_ID,ConstraintSet.START);cs.connect(R.id.player_stage,ConstraintSet.END,R.id.player_scroll,ConstraintSet.START);cs.connect(R.id.player_stage,ConstraintSet.TOP,ConstraintSet.PARENT_ID,ConstraintSet.TOP);cs.connect(R.id.player_stage,ConstraintSet.BOTTOM,ConstraintSet.PARENT_ID,ConstraintSet.BOTTOM);cs.constrainWidth(R.id.player_scroll,0);cs.constrainHeight(R.id.player_scroll,0);cs.setHorizontalWeight(R.id.player_scroll,0.38f);cs.connect(R.id.player_scroll,ConstraintSet.START,R.id.player_stage,ConstraintSet.END);cs.connect(R.id.player_scroll,ConstraintSet.END,ConstraintSet.PARENT_ID,ConstraintSet.END);cs.connect(R.id.player_scroll,ConstraintSet.TOP,ConstraintSet.PARENT_ID,ConstraintSet.TOP);cs.connect(R.id.player_scroll,ConstraintSet.BOTTOM,ConstraintSet.PARENT_ID,ConstraintSet.BOTTOM);cs.setVisibility(R.id.player_scroll,View.VISIBLE);}else{cs.constrainWidth(R.id.player_stage,0);cs.constrainHeight(R.id.player_stage,0);cs.setDimensionRatio(R.id.player_stage,"16:9");cs.connect(R.id.player_stage,ConstraintSet.START,ConstraintSet.PARENT_ID,ConstraintSet.START);cs.connect(R.id.player_stage,ConstraintSet.END,ConstraintSet.PARENT_ID,ConstraintSet.END);cs.connect(R.id.player_stage,ConstraintSet.TOP,ConstraintSet.PARENT_ID,ConstraintSet.TOP);cs.constrainWidth(R.id.player_scroll,0);cs.constrainHeight(R.id.player_scroll,0);cs.connect(R.id.player_scroll,ConstraintSet.START,ConstraintSet.PARENT_ID,ConstraintSet.START);cs.connect(R.id.player_scroll,ConstraintSet.END,ConstraintSet.PARENT_ID,ConstraintSet.END);cs.connect(R.id.player_scroll,ConstraintSet.TOP,R.id.player_stage,ConstraintSet.BOTTOM);cs.connect(R.id.player_scroll,ConstraintSet.BOTTOM,ConstraintSet.PARENT_ID,ConstraintSet.BOTTOM);cs.setVisibility(R.id.player_scroll,View.VISIBLE);}cs.applyTo(root);}
     private boolean isPhoneSize(){android.content.res.Configuration c=getResources().getConfiguration();return Math.min(c.screenWidthDp,c.screenHeightDp)<600;}
