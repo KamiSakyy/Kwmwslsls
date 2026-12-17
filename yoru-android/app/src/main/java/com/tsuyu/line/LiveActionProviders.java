@@ -266,9 +266,11 @@ final class LiveActionProviders {
 
     static Anime fromCollaps(JSONObject raw) {
         if (raw == null) return null;
-        int collapsId = raw.optInt("id", raw.optInt("collaps_id", 0));
+        int collapsId = raw.optInt("id", 0);
+        if (collapsId <= 0) collapsId = raw.optInt("collaps_id", 0);
         int kpId = parseInt(first(raw.optString("kinopoisk_id", ""), raw.optString("kpId", "")));
-        String title = first(raw.optString("name", ""), raw.optString("title", ""));
+        if (kpId <= 0) kpId = raw.optInt("kp_id", 0);
+        String title = first(raw.optString("name", ""), raw.optString("title", ""), raw.optString("titleRu", ""));
         if (title.isEmpty() || (collapsId <= 0 && kpId <= 0)) return null;
 
         ArrayList<String> countries = stringArray(raw.opt("country"));
