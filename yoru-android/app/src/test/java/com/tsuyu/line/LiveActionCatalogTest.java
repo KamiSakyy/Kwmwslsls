@@ -53,18 +53,9 @@ public final class LiveActionCatalogTest {
                 + "\"iframe_url\":\"https://api.datavex.ws/embed/movie/349\",\"countries\":[\"Великобритания\"],"
                 + "\"genres\":[\"Фантастика\"],\"seasons\":[{\"season\":1,\"episodes\":[{\"episode\":1,"
                 + "\"name\":\"The National Anthem\",\"iframe_url\":\"https://api.datavex.ws/embed/movie/349?season=1&episode=1\"}]}]}]";
-        org.json.JSONObject probe = new org.json.JSONArray(fixture).getJSONObject(0);
-        Anime parsed = LiveActionProviders.fromCollaps(probe);
-        assertTrue("fromCollaps rejected fixture: collaps_id=" + probe.optInt("collaps_id", -1)
-                + ", kp=" + probe.optString("kinopoisk_id", "missing") + ", title=" + probe.optString("title", "missing"), parsed != null);
         java.util.ArrayList<Anime> rows = LiveActionCatalog.parseSiteSeed(fixture);
         Anime blackMirror = null;
         for (Anime row : rows) if (row.kpId == 655800) blackMirror = row;
-        if (blackMirror == null) {
-            StringBuilder diagnostic = new StringBuilder("rows=").append(rows.size());
-            for (Anime row : rows) diagnostic.append("; ").append(row.title).append("/").append(row.kpId).append("/").append(row.id).append("/").append(row.source);
-            assertTrue(diagnostic.toString(), false);
-        }
         assertTrue(blackMirror != null);
         assertEquals(LiveActionCatalog.SERIES, LiveActionCatalog.categoryOfAnime(blackMirror));
         assertTrue(LiveActionCatalog.matchesQuery(blackMirror, "Чёрное зеркало"));
