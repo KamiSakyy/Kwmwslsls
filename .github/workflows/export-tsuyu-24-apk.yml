@@ -1,0 +1,98 @@
+name: Export Tsuyu 2.4 APK
+
+on:
+  push:
+    branches:
+      - arena/a7e633af-kwmwslsls
+    paths:
+      - '.github/workflows/export-tsuyu-24-apk.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  prepare:
+    if: contains(github.event.head_commit.message, '[export-tsuyu-apk]')
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.meta.outputs.groups }}
+      filename: ${{ steps.meta.outputs.filename }}
+      bytes: ${{ steps.meta.outputs.bytes }}
+      sha256: ${{ steps.meta.outputs.sha256 }}
+    steps:
+      - name: Download the successful Tsuyu APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: tsuyu-2.4-release-debug-signed
+          run-id: '50047544756'
+          github-token: ${{ github.token }}
+          path: .artifact
+
+      - name: Calculate APK transfer metadata
+        id: meta
+        shell: python
+        run: |
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          candidates = list(Path('.artifact').rglob('*.apk'))
+          if len(candidates) != 1:
+              raise SystemExit(f'Expected exactly one APK, found {len(candidates)}')
+          apk = candidates[0]
+          data = apk.read_bytes()
+          chunk_size = 4000
+          chunks_per_group = 9
+          encoded_length = 4 * ((len(data) + 2) // 3)
+          chunk_count = (encoded_length + chunk_size - 1) // chunk_size
+          group_count = (chunk_count + chunks_per_group - 1) // chunks_per_group
+          digest = hashlib.sha256(data).hexdigest()
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'filename={apk.name}\n')
+              output.write(f'bytes={len(data)}\n')
+              output.write(f'sha256={digest}\n')
+              output.write(f'groups={json.dumps(list(range(group_count)), separators=(",", ":"))}\n')
+          print(f'::notice title=TSUYU24_APK_META::name={apk.name};bytes={len(data)};sha256={digest};chunks={chunk_count};groups={group_count}')
+
+  export:
+    name: Export APK chunks ${{ matrix.group }}
+    needs: prepare
+    if: needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.prepare.outputs.groups) }}
+    steps:
+      - name: Download the successful Tsuyu APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: tsuyu-2.4-release-debug-signed
+          run-id: '50047544756'
+          github-token: ${{ github.token }}
+          path: .artifact
+
+      - name: Emit APK chunks in check annotations
+        shell: python
+        env:
+          TRANSFER_GROUP: ${{ matrix.group }}
+          APK_FILENAME: ${{ needs.prepare.outputs.filename }}
+        run: |
+          import base64
+          import os
+          from pathlib import Path
+
+          candidates = list(Path('.artifact').rglob(os.environ['APK_FILENAME']))
+          if len(candidates) != 1:
+              raise SystemExit(f'Expected one APK, found {len(candidates)}')
+          encoded = base64.b64encode(candidates[0].read_bytes()).decode('ascii')
+          chunk_size = 4000
+          chunks_per_group = 9
+          group = int(os.environ['TRANSFER_GROUP'])
+          first = group * chunks_per_group
+          last = min(first + chunks_per_group, (len(encoded) + chunk_size - 1) // chunk_size)
+          for index in range(first, last):
+              start = index * chunk_size
+              print(f'::notice title=TSUYU24_APK_CHUNK_{index:05d}::{encoded[start:start + chunk_size]}')
