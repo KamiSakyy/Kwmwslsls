@@ -1,0 +1,64 @@
+name: Слышу — Android APK
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'hear-app/**'
+      - '.github/workflows/slushno-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: slushno-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, sign and publish offline-first Android app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build signed release APK
+        working-directory: hear-app
+        run: ./gradlew --no-daemon --stacktrace assembleRelease
+      - name: Verify signature and produce checksums + source ZIP
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          APK=hear-app/app/build/outputs/apk/release/app-release.apk
+          cp "$APK" dist/Slushno-1.0.0.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose --print-certs dist/Slushno-1.0.0.apk | tee dist/signature.txt
+          sha256sum dist/Slushno-1.0.0.apk | tee dist/SHA256SUMS.txt
+          (cd hear-app && zip -qr ../dist/Slushno-source.zip . -x '*/build/*' '*/.gradle/*')
+          sha256sum dist/Slushno-source.zip | tee -a dist/SHA256SUMS.txt
+          echo "apk_sha=$(sha256sum dist/Slushno-1.0.0.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "cert=$(grep -m1 'Signer #1 certificate SHA-256 digest:' dist/signature.txt | sed 's/.*: //')" >> "$GITHUB_OUTPUT"
+          echo "### Слышу APK готов" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256 APK: \`$(sha256sum dist/Slushno-1.0.0.apk | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Сертификат подписи (SHA-256): \`$(grep -m1 'Signer #1 certificate SHA-256 digest:' dist/signature.txt | sed 's/.*: //')\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Slushno-APK-and-source
+          path: dist/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Publish direct-download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="slushno-${GITHUB_SHA::12}"
+          gh release create "$TAG" dist/Slushno-1.0.0.apk dist/Slushno-source.zip dist/SHA256SUMS.txt dist/signature.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Слышу Android $TAG" \
+            --notes "Подписанный APK + исходники + SHA-256. Прямая загрузка APK: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Slushno-1.0.0.apk" \
+            --prerelease
