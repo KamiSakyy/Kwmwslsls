@@ -27,6 +27,8 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v4
       - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android 35 SDK components
+        run: sdkmanager --install 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
       - name: Build signed release APK
         working-directory: hear-app
         run: ./gradlew --no-daemon --stacktrace assembleRelease
