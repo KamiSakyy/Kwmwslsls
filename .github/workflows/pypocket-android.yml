@@ -55,7 +55,7 @@ jobs:
             ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease > ../pypocket-gradle.log 2>&1
             result=$?
             if (( result == 0 )); then break; fi
-            if ! grep -q 'services.gradle.org/distributions' ../pypocket-gradle.log || (( attempt == 3 )); then break; fi
+            if ! grep -Eq 'services.gradle.org/distributions|status code: 429|HTTP 429' ../pypocket-gradle.log || (( attempt == 3 )); then break; fi
           done
           cat ../pypocket-gradle.log
           if (( result != 0 )); then
