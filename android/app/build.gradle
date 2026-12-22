@@ -14,7 +14,7 @@ android {
         versionCode 2
         versionName '1.0.1'
         python {
-            version '3.12'
+            version '3.12.9'
             pip { install 'requests==2.32.3' }
         }
     }
