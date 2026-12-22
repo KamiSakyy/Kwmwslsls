@@ -81,6 +81,19 @@ jobs:
               summary.write('### Largest APK entries (compressed)\n\n')
               for entry in entries[:20]:
                   summary.write(f'- `{entry.filename}`: {entry.compress_size:,} bytes\n')
+          import io
+          with zipfile.ZipFile(apk) as zf:
+              for archive in [entry for entry in zf.infolist() if entry.filename.endswith('.imy')]:
+                  try:
+                      nested = zipfile.ZipFile(io.BytesIO(zf.read(archive.filename)))
+                      totals = {}
+                      for item in nested.infolist():
+                          package = item.filename.split('/', 1)[0]
+                          totals[package] = totals.get(package, 0) + item.compress_size
+                      for package, size in sorted(totals.items(), key=lambda pair: pair[1], reverse=True)[:8]:
+                          print(f"::notice title=Python payload::{archive.filename} {package} {size} bytes")
+                  except zipfile.BadZipFile:
+                      print(f"::notice title=Python payload::{archive.filename} is not a ZIP archive")
           for entry in entries[:12]:
               print(f"::notice title=APK component::{entry.filename} {entry.compress_size} bytes")
           PY
