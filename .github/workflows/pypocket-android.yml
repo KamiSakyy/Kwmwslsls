@@ -46,12 +46,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
+      - name: Build minimized arm64 release APK
         working-directory: android
         shell: bash
         run: |
           set +e
-          ./gradlew --no-daemon --stacktrace --console=plain :app:assembleDebug > ../pypocket-gradle.log 2>&1
+          ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease > ../pypocket-gradle.log 2>&1
           result=$?
           cat ../pypocket-gradle.log
           if (( result != 0 )); then
@@ -67,20 +67,20 @@ jobs:
           exit "$result"
 
       - name: Verify APK exists
-        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+        run: test -s android/app/build/outputs/apk/release/app-release.apk
 
       - name: Save signed APK into handoff/
         if: github.event_name != 'pull_request'
         env:
-          APK_PATH: android/app/build/outputs/apk/debug/app-debug.apk
+          APK_PATH: android/app/build/outputs/apk/release/app-release.apk
           BRANCH_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           mkdir -p handoff
-          cp "$APK_PATH" handoff/PyPocket-debug.apk
+          cp "$APK_PATH" handoff/PyPocket.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f handoff/PyPocket-debug.apk
+          git add -f handoff/PyPocket.apk
           if ! git diff --cached --quiet; then
             git commit -m "Save signed PyPocket APK to handoff [skip ci]"
             git push origin "HEAD:${BRANCH_NAME}"
@@ -89,8 +89,8 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: PyPocket-debug-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: PyPocket-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -103,9 +103,10 @@ jobs:
           TARGET_SHA: ${{ github.sha }}
         run: |
           tag="pypocket-build-${RUN_NUMBER}"
-          gh release create "$tag" android/app/build/outputs/apk/debug/app-debug.apk \
+          cp android/app/build/outputs/apk/release/app-release.apk PyPocket.apk
+          gh release create "$tag" PyPocket.apk \
             --repo "$GH_REPO" \
             --target "$TARGET_SHA" \
             --title "PyPocket Android APK build ${RUN_NUMBER}" \
-            --notes "Installable debug APK built by GitHub Actions. Download app-debug.apk below."
-          echo "Direct APK: https://github.com/${GH_REPO}/releases/download/${tag}/app-debug.apk" >> "$GITHUB_STEP_SUMMARY"
+            --notes "Installable minimized arm64 APK signed by GitHub Actions. Download PyPocket.apk below."
+          echo "Direct APK: https://github.com/${GH_REPO}/releases/download/${tag}/PyPocket.apk" >> "$GITHUB_STEP_SUMMARY"
