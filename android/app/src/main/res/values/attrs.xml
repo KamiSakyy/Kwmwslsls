@@ -1,5 +1,0 @@
-<resources>
-    <declare-styleable name="VideoSurface">
-        <attr name="tsuyuAspectRatio" format="float" />
-    </declare-styleable>
-</resources>
