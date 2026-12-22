@@ -1,96 +1,29 @@
 plugins {
     alias(libs.plugins.android.application)
+    id 'com.chaquo.python' version '17.0.0'
 }
 
-def appVersionName = (project.findProperty('appVersionName') ?: '1.2').toString()
-def appVersionCode = (project.findProperty('appVersionCode') ?: '120').toString().toInteger()
-def useDebugSigning = (project.findProperty('useDebugSigning') ?: 'false').toString().toBoolean()
-def releaseKeyPath = System.getenv('ANDROID_KEYSTORE_FILE')
-def releaseStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
-def releaseAlias = System.getenv('ANDROID_KEY_ALIAS')
-def releaseKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')
-def hasReleaseSigning = [releaseKeyPath, releaseStorePassword, releaseAlias, releaseKeyPassword]
-        .every { it != null && !it.toString().trim().isEmpty() }
-
 android {
-    namespace 'ru.kwmwslsls.tsuyu'
+    namespace 'ru.kwmwslsls.pybox'
     compileSdk 36
-
     defaultConfig {
-        applicationId 'ru.kwmwslsls.tsuyu'
+        applicationId 'ru.kwmwslsls.pybox'
         minSdk 24
-        targetSdk 36
-        versionCode appVersionCode
-        versionName appVersionName
-        vectorDrawables.useSupportLibrary = false
-    }
-
-    buildFeatures {
-        buildConfig true
-    }
-
-    signingConfigs {
-        release {
-            if (hasReleaseSigning) {
-                storeFile file(releaseKeyPath)
-                storeType 'PKCS12'
-                storePassword releaseStorePassword
-                keyAlias releaseAlias
-                keyPassword releaseKeyPassword
-            }
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        python {
+            version '3.12'
+            pip { install 'requests==2.32.3' }
         }
     }
-
-    buildTypes {
-        debug {
-            applicationIdSuffix '.debug'
-            versionNameSuffix '-debug'
-        }
-        release {
-            minifyEnabled true
-            shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (hasReleaseSigning) {
-                signingConfig signingConfigs.release
-            } else if (useDebugSigning) {
-                signingConfig signingConfigs.debug
-            }
-        }
-    }
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-
-    packaging {
-        resources {
-            excludes += [
-                'META-INF/AL2.0',
-                'META-INF/LGPL2.1',
-                'META-INF/LICENSE*',
-                'META-INF/NOTICE*',
-                'META-INF/*.version'
-            ]
-        }
-    }
 }
 
 dependencies {
-    implementation libs.media3.exoplayer
-    implementation libs.media3.exoplayer.hls
-    implementation libs.media3.exoplayer.dash
-    implementation libs.media3.ui
-    implementation libs.media3.datasource
-    implementation libs.media3.datasource.okhttp
-    implementation libs.media3.database
-    implementation libs.material
-    implementation libs.appcompat
-    implementation libs.core
-    implementation libs.recyclerview
-    implementation libs.webkit
-    implementation libs.dynamicanimation
-    implementation libs.glide
-    implementation libs.okhttp
-    testImplementation libs.junit
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
 }
