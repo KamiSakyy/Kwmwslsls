@@ -50,7 +50,8 @@ jobs:
           result=$?
           cat ../pypocket-gradle.log
           if (( result != 0 )); then
-            tail -n 80 ../pypocket-gradle.log > ../pypocket-gradle-tail.txt
+            grep -E '(^FAILURE:|^\* What went wrong:|^\* Where:|^\* Try:|^> |^e: |error:|Could not resolve|was not found|No matching|Exception)' ../pypocket-gradle.log | tail -n 35 > ../pypocket-gradle-tail.txt
+            if [[ ! -s ../pypocket-gradle-tail.txt ]]; then tail -n 20 ../pypocket-gradle.log > ../pypocket-gradle-tail.txt; fi
             while IFS= read -r line; do
               safe="${line//'%'/'%25'}"
               safe="${safe//$'\\r'/'%0D'}"
