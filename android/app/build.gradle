@@ -16,14 +16,7 @@ android {
         python {
             version '3.12'
             buildPython 'python3'
-            pip {
-                options '--no-deps'
-                install 'requests==2.32.3'
-                install 'urllib3==2.2.3'
-                install 'idna==3.10'
-                install 'certifi==2024.8.30'
-                install 'chardet==5.2.0'
-            }
+            pip { install 'requests==2.32.3' }
         }
     }
     buildTypes {

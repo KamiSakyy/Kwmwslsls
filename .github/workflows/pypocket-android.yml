@@ -70,6 +70,21 @@ jobs:
           fi
           exit "$result"
 
+      - name: Report APK size breakdown
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          apk = 'android/app/build/outputs/apk/release/app-release.apk'
+          with zipfile.ZipFile(apk) as zf:
+              entries = sorted(zf.infolist(), key=lambda item: item.compress_size, reverse=True)
+          with open(__import__('os').environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('### Largest APK entries (compressed)\n\n')
+              for entry in entries[:20]:
+                  summary.write(f'- `{entry.filename}`: {entry.compress_size:,} bytes\n')
+          for entry in entries[:12]:
+              print(f"::notice title=APK component::{entry.filename} {entry.compress_size} bytes")
+          PY
+
       - name: Verify APK exists and report size
         run: |
           apk=android/app/build/outputs/apk/release/app-release.apk
