@@ -69,6 +69,23 @@ jobs:
       - name: Verify APK exists
         run: test -s android/app/build/outputs/apk/debug/app-debug.apk
 
+      - name: Save signed APK into handoff/
+        if: github.event_name != 'pull_request'
+        env:
+          APK_PATH: android/app/build/outputs/apk/debug/app-debug.apk
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p handoff
+          cp "$APK_PATH" handoff/PyPocket-debug.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f handoff/PyPocket-debug.apk
+          if ! git diff --cached --quiet; then
+            git commit -m "Save signed PyPocket APK to handoff [skip ci]"
+            git push origin "HEAD:${BRANCH_NAME}"
+          fi
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
