@@ -28,6 +28,13 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            // Compress CPython and its native modules instead of storing every ELF uncompressed.
+            useLegacyPackaging = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

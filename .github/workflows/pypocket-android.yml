@@ -66,8 +66,12 @@ jobs:
           fi
           exit "$result"
 
-      - name: Verify APK exists
-        run: test -s android/app/build/outputs/apk/release/app-release.apk
+      - name: Verify APK exists and report size
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          bytes=$(stat -c '%s' "$apk")
+          echo "APK size: $((bytes / 1024 / 1024)) MiB ($bytes bytes)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save signed APK into handoff/
         if: github.event_name != 'pull_request'
