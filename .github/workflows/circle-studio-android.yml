@@ -90,7 +90,8 @@ jobs:
         env:
           APK_PATH: android/app/build/outputs/apk/release/app-release.apk
         run: |
-          set -euo pipefail
+          set -euxo pipefail
+          echo "APK_NAME=${APK_NAME:-unset}"
           mkdir -p handoff/package
           cp "$APK_PATH" "handoff/package/${APK_NAME}"
           sha256sum "handoff/package/${APK_NAME}" > "handoff/package/${APK_NAME}.sha256"
