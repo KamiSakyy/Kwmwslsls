@@ -23,24 +23,32 @@ jobs:
             'https://profound-commitment-production-93d43680.up.railway.app/download/c5bb8171d577495fa4cc0c78d6c558a508708da5c939f02f' \
             --output reference-download.bin
           python3 - <<'PY'
-          import hashlib, pathlib, zipfile
+          import hashlib, os, pathlib, zipfile
           p = pathlib.Path('reference-download.bin')
           data = p.read_bytes()
-          print(f'Downloaded {len(data)} bytes; SHA-256 {hashlib.sha256(data).hexdigest()}')
-          print(f'First 16 bytes: {data[:16].hex()}')
+          report = [f'Bytes: {len(data)}', f'SHA-256: {hashlib.sha256(data).hexdigest()}', f'First 16 bytes (hex): {data[:16].hex()}']
           if zipfile.is_zipfile(p):
               with zipfile.ZipFile(p) as z:
-                  print('ZIP entries:')
-                  for entry in z.infolist():
-                      print(f'{entry.file_size}\t{entry.filename}')
+                  report.append('Format: ZIP')
+                  report.extend(f'ZIP entry: {entry.file_size} bytes | {entry.filename}' for entry in z.infolist())
                   bad = z.testzip()
                   if bad:
                       raise SystemExit(f'Corrupt ZIP member: {bad}')
+          else:
+              report.append('Format: non-ZIP binary (signature shown above)')
+          pathlib.Path('reference-report.txt').write_text('\n'.join(report) + '\n')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('\n## User-provided reference download\n\n' + '\n'.join(f'- {line}' for line in report) + '\n')
+          for line in report:
+              safe = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::notice title=Reference download::{safe}')
           PY
       - name: Upload downloaded reference for inspection
         uses: actions/upload-artifact@v4
         with:
           name: user-provided-reference-download
-          path: reference-download.bin
+          path: |
+            reference-download.bin
+            reference-report.txt
           if-no-files-found: error
           retention-days: 30
