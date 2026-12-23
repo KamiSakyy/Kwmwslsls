@@ -38,6 +38,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final int PICK_VIDEO = 7102;
     private static final int RECORD_VIDEO = 7103;
+    private static final int SAVE_OUTPUT = 7104;
     private static final int MAX_CLIP_SECONDS = 60;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService previewWorker = Executors.newSingleThreadExecutor();
@@ -70,7 +71,7 @@ public final class MainActivity extends Activity {
     private float lastTouchX, lastTouchY, lastPinchDistance;
     private ImageView preview;
     private FrameLayout previewContainer;
-    private TextView fileLabel, clipLabel, progressLabel, size360, size480, audioButton, createButton, shareButton;
+    private TextView fileLabel, clipLabel, progressLabel, size360, size480, audioButton, createButton, shareButton, saveButton;
     private SeekBar startSeek, durationSeek;
     private ProgressBar progress;
     private File lastOutput;
@@ -321,6 +322,14 @@ public final class MainActivity extends Activity {
         shareButton.setVisibility(View.GONE);
         shareButton.setOnClickListener(v -> shareOutput());
         page.addView(shareButton, new LinearLayout.LayoutParams(-1, dp(48)));
+        saveButton = text("Сохранить в файл…", 14, 0xfff1eff6, true);
+        saveButton.setGravity(Gravity.CENTER);
+        saveButton.setBackground(roundRect(0xff292a31, 14, 0xff45464f));
+        saveButton.setVisibility(View.GONE);
+        saveButton.setOnClickListener(v -> saveOutput());
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(-1, dp(48));
+        saveLp.setMargins(0, dp(7), 0, 0);
+        page.addView(saveButton, saveLp);
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.setFillViewport(true);
@@ -358,8 +367,27 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == SAVE_OUTPUT) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && lastOutput != null) {
+                Uri destination = data.getData();
+                worker.execute(() -> {
+                    try (java.io.InputStream in = new java.io.FileInputStream(lastOutput);
+                         java.io.OutputStream out = getContentResolver().openOutputStream(destination, "wt")) {
+                        if (out == null) throw new IllegalStateException("Не удалось открыть файл назначения");
+                        byte[] buffer = new byte[64 * 1024]; int n;
+                        while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                        runOnUiThread(() -> toast("MP4 сохранён"));
+                    } catch (Exception e) { runOnUiThread(() -> toast("Не удалось сохранить: " + safe(e))); }
+                });
+            }
+            return;
+        }
         if ((requestCode != PICK_VIDEO && requestCode != RECORD_VIDEO) || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         selectedVideo = data.getData();
+        cropZoom = 1f; cropPanX = 0f; cropPanY = 0f; mirror = false; watermark = true;
+        if (zoomSeek != null) zoomSeek.setProgress(0);
+        if (mirrorButton != null) mirrorButton.setText("Зеркало: выкл.");
+        if (watermarkButton != null) watermarkButton.setText("Самолёт: вкл.");
         try {
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             retriever.setDataSource(this, selectedVideo);
@@ -391,6 +419,7 @@ public final class MainActivity extends Activity {
             startSeek.setProgress(0);
             updateStartLimit();
             shareButton.setVisibility(View.GONE);
+            saveButton.setVisibility(View.GONE);
             lastOutput = null;
             updateClipText();
             loadPreviewFrame(selectedStartMs, 0);
@@ -489,6 +518,7 @@ public final class MainActivity extends Activity {
                     progress.setProgress(100);
                     progressLabel.setText("Готово · " + formatBytes(output.length()) + " · MP4");
                     shareButton.setVisibility(View.VISIBLE);
+                    saveButton.setVisibility(View.VISIBLE);
                     toast("Кружок готов");
                 });
             } catch (Exception e) {
@@ -505,6 +535,16 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void saveOutput() {
+        if (lastOutput == null || !lastOutput.exists()) return;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("video/mp4");
+        intent.putExtra(Intent.EXTRA_TITLE, "krugochek.mp4");
+        try { startActivityForResult(intent, SAVE_OUTPUT); }
+        catch (Exception e) { toast("Не удалось открыть сохранение файла"); }
     }
 
     private void shareOutput() {
