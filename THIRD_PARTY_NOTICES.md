@@ -17,4 +17,6 @@ The Telegram Android project is licensed under GNU GPL version 2. This applicati
 
 Animation playback uses Airbnb Lottie Android, licensed under Apache-2.0: https://github.com/airbnb/lottie-android.
 
+The official iOS implementation was also reviewed for comparison (Telegram-iOS revision `4334a025cfdfcbf10ed5d98d5f07914797e7c19f`, files `RoundVideoFrameProcessor.swift`, `RoundVideoDecoration.swift`, and `CameraRoundVideoFilter.swift`). It is a Metal/CoreVideo pipeline with platform-specific processing; it is not compiled into this Android app. Its blur/output choices differ from Android's renderer, so this app follows the Android renderer reference rather than claiming cross-platform pixel identity.
+
 This is an unofficial, independent utility. It is not affiliated with or endorsed by Telegram. The Telegram name and logo in the rendered video are retained only as part of the requested Telegram-compatible format.

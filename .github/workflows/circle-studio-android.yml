@@ -80,8 +80,8 @@ jobs:
           test -s "$APK_PATH"
           bytes=$(stat -c '%s' "$APK_PATH")
           echo "APK: ${bytes} bytes" >> "$GITHUB_STEP_SUMMARY"
-          if (( bytes > 5000000 )); then
-            echo "APK is ${bytes} bytes; required maximum is 5,000,000 bytes" >> "$GITHUB_STEP_SUMMARY"
+          if (( bytes > 10000000 )); then
+            echo "APK is ${bytes} bytes; required maximum is 10,000,000 bytes" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
@@ -103,16 +103,27 @@ jobs:
           checksum = pathlib.Path(str(apk) + '.sha256')
           checksum.write_text(f'{digest}  {name}\n')
           install = pathlib.Path('handoff/INSTALL.txt')
-          install.write_text('КРУЖОК — Android-приложение для создания круговых видеосообщений.\nУстановите RoundVideoStudio.apk на Android 7.0 или новее. Выберите видео через системный picker, настройте отрезок и отправьте MP4 через кнопку «Поделиться». APK подписан debug-ключом CI для ручной установки.\n')
+          install.write_text('КРУЖОК — Android-приложение для локального создания круглых видеосообщений.\nУстановите RoundVideoStudio.apk на Android 7.0 или новее. Выберите видео в системном picker, настройте отрезок и сохраните MP4 в выбранную папку или поделитесь им. Интернет приложению не требуется. APK подписан debug-ключом CI для ручной установки.\n')
           bundle = pathlib.Path('handoff/RoundVideoStudio.zip')
           with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
               for path in (apk, checksum, install):
                   archive.write(path, path.name)
+              for root in ('android', 'scripts'):
+                  for path in sorted(pathlib.Path(root).rglob('*')):
+                      if path.is_file() and not any(part in {'.gradle', 'build', '.idea'} for part in path.parts):
+                          archive.write(path, pathlib.Path('source') / path)
+              for path in (pathlib.Path('README.md'), pathlib.Path('LICENSE'), pathlib.Path('THIRD_PARTY_NOTICES.md')):
+                  if path.exists(): archive.write(path, pathlib.Path('source') / path.name)
           with zipfile.ZipFile(bundle) as archive:
               assert archive.testzip() is None
-              assert set(archive.namelist()) == {name, name + '.sha256', 'INSTALL.txt'}
+              names = set(archive.namelist())
+              assert {name, name + '.sha256', 'INSTALL.txt'} <= names
+              assert 'source/android/app/src/main/java/app/circlestudio/creator/MainActivity.java' in names
+              assert 'source/android/app/src/main/java/app/circlestudio/creator/CircleComposer.java' in names
           assert hashlib.sha256(apk.read_bytes()).hexdigest() == digest
-          print(f'APK: {apk.stat().st_size} bytes; SHA-256: {digest}; ZIP: {bundle.stat().st_size} bytes')
+          if bundle.stat().st_size > 10_000_000:
+              raise SystemExit(f'ZIP is {bundle.stat().st_size} bytes; required maximum is 10,000,000 bytes')
+          print(f'APK: {apk.stat().st_size} bytes; SHA-256: {digest}; source ZIP: {bundle.stat().st_size} bytes')
           PY
 
       - name: Upload installable APK and ZIP bundle

@@ -98,9 +98,9 @@ final class CircleComposer {
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
             format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-            int avcLevel = size <= 320 ? MediaCodecInfo.CodecProfileLevel.AVCLevel2
-                    : size <= 360 ? MediaCodecInfo.CodecProfileLevel.AVCLevel21
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline);
+            // 320x320 is 400 macroblocks/frame, above AVC Level 2.0's 396 limit.
+            int avcLevel = size <= 360 ? MediaCodecInfo.CodecProfileLevel.AVCLevel21
                     : MediaCodecInfo.CodecProfileLevel.AVCLevel3;
             format.setInteger(MediaFormat.KEY_LEVEL, avcLevel);
             format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_NTSC);

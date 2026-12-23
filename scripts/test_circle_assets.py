@@ -43,7 +43,8 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         ):
             self.assertIn(expected, main)
         self.assertIn("format.setInteger(MediaFormat.KEY_BIT_RATE, 531_426)", composer)
-        self.assertIn("AVCProfileBaseline", composer)
+        self.assertIn("AVCProfileConstrainedBaseline", composer)
+        self.assertIn("AVCLevel21", composer)  # 320x320 exceeds Level 2.0 macroblock limit.
         self.assertIn("KEY_MAX_B_FRAMES, 0", composer)
         self.assertIn("waitUntilFrameTime(realtimeEpochNs + ptsUs * 1000L, cancelled)", composer)
         self.assertIn("clipFrames", main)
@@ -51,14 +52,13 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         self.assertIn("BooleanSupplier cancelled", composer)
         self.assertIn("cancelled.getAsBoolean()", composer)
 
-    def test_bot_send_uses_selected_original_uri_without_composer(self):
+    def test_app_runs_offline_and_uses_system_document_picker(self):
         main = (ROOT / "android/app/src/main/java/app/circlestudio/creator/MainActivity.java").read_text()
-        send_method = main[main.index("private boolean postVideoNote"):main.index("private void writeMultipartField")]
-        self.assertIn("/sendVideoNote", send_method)
-        self.assertIn("openInputStream(originalUri)", send_method)
-        self.assertNotIn("CircleComposer", send_method)
         manifest = (ROOT / "android/app/src/main/AndroidManifest.xml").read_text()
-        self.assertIn("android.permission.INTERNET", manifest)
+        self.assertIn("Intent.ACTION_OPEN_DOCUMENT", main)
+        self.assertIn("Intent.ACTION_CREATE_DOCUMENT", main)
+        self.assertNotIn("android.permission.INTERNET", manifest)
+        self.assertNotIn("sendVideoNote", main)
 
     def test_renderer_uses_requested_video_circle_parameters(self):
         source = JAVA.read_text()
