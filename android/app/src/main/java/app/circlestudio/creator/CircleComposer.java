@@ -23,6 +23,17 @@ import android.media.MediaMuxer;
 import android.net.Uri;
 import android.os.Build;
 import android.view.Surface;
+import android.graphics.SurfaceTexture;
+import android.opengl.GLES11Ext;
+import android.util.Size;
+import android.opengl.EGL14;
+import android.opengl.EGLConfig;
+import android.opengl.EGLContext;
+import android.opengl.EGLDisplay;
+import android.opengl.EGLExt;
+import android.opengl.EGLSurface;
+import android.opengl.GLES20;
+import android.opengl.GLUtils;
 
 import com.airbnb.lottie.LottieComposition;
 import com.airbnb.lottie.LottieCompositionFactory;
@@ -89,50 +100,37 @@ final class CircleComposer {
         int audioTrack = -1;
         int videoTrack = -1;
         int audioCursor = 0;
+        EglBitmapRenderer eglRenderer = null;
+        Surface encoderInputSurface = null;
         try {
             output.getParentFile().mkdirs();
             if (output.exists()) output.delete();
             MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size, size);
-            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+            // Matches Telegram's RoundVideoCodecRecorder.createVideoEncoderFormat: surface input,
+            // AVC bitrate/FPS and one-second keyframe interval; let the device choose supported profile/level.
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
             format.setInteger(MediaFormat.KEY_BIT_RATE, 531_426);
-            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
             format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline);
-            // 320x320 is 400 macroblocks/frame, above AVC Level 2.0's 396 limit.
-            int avcLevel = size <= 360 ? MediaCodecInfo.CodecProfileLevel.AVCLevel21
-                    : MediaCodecInfo.CodecProfileLevel.AVCLevel3;
-            format.setInteger(MediaFormat.KEY_LEVEL, avcLevel);
-            format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_NTSC);
-            format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
-            format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
-            if (Build.VERSION.SDK_INT >= 29) format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
-            encoder = createEncoder();
+            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            encoderInputSurface = encoder.createInputSurface();
             muxer = new MediaMuxer(output.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            Surface inputSurface = null;
-            // Flexible YUV is deliberately used here: no FFmpeg/native codec bundle is needed.
             encoder.start();
+            eglRenderer = new EglBitmapRenderer(context.getApplicationContext(), encoderInputSurface, size);
 
             long lastOutputPts = -1;
             int encodedFrames = 0;
-            long realtimeEpochNs = System.nanoTime();
             for (int frame = 0; frame < frameCount; frame++) {
+                if (cancelled.getAsBoolean()) throw new java.util.concurrent.CancellationException("Создание отменено");
                 long ptsUs = frame * 1_000_000L / FPS;
-                waitUntilFrameTime(realtimeEpochNs + ptsUs * 1000L, cancelled);
                 long sourceUs = Math.min(endUs - 1, startUs + ptsUs);
                 Bitmap source = retriever.getFrameAtTime(sourceUs, MediaMetadataRetriever.OPTION_CLOSEST);
                 if (source == null) throw new IllegalStateException("В выбранном фрагменте не удалось прочитать кадр");
-                Bitmap composed = renderFrame(source, size, frame, overlay, zoom, panX, panY, mirror, watermark);
+                Bitmap square = renderSourceSquare(source, size, zoom, panX, panY, mirror);
                 source.recycle();
-                int inputIndex = waitForInput(encoder);
-                if (inputIndex < 0) { composed.recycle(); throw new IllegalStateException("Видеокодек не принял кадр"); }
-                android.media.Image image = encoder.getInputImage(inputIndex);
-                if (image == null) { composed.recycle(); throw new IllegalStateException("Кодек не поддерживает YUV-кадры"); }
-                bitmapToYuv420(composed, image);
-                image.close();
-                composed.recycle();
-                encoder.queueInputBuffer(inputIndex, 0, size * size * 3 / 2, ptsUs, 0);
+                eglRenderer.draw(square, ptsUs * 1000L, watermark);
+                square.recycle();
                 DrainState state = drainEncoder(encoder, muxer, muxerStarted, videoTrack, audioTrack,
                         audio, audioCursor, ptsUs, false);
                 muxerStarted = state.started;
@@ -146,10 +144,8 @@ final class CircleComposer {
                             "Кадр " + (frame + 1) + " из " + frameCount + " · " + size + "×" + size);
                 }
             }
-            int eos = waitForInput(encoder);
-            if (eos < 0) throw new IllegalStateException("Не удалось завершить кодирование");
+            encoder.signalEndOfInputStream();
             long eosPts = Math.max(lastOutputPts + 1, frameCount * 1_000_000L / FPS);
-            encoder.queueInputBuffer(eos, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
             boolean ended = false;
             while (!ended) {
                 DrainState state = drainEncoder(encoder, muxer, muxerStarted, videoTrack, audioTrack,
@@ -166,10 +162,12 @@ final class CircleComposer {
         } finally {
             retriever.release();
             overlay.recycle();
+            if (eglRenderer != null) eglRenderer.release();
             if (encoder != null) {
                 try { encoder.stop(); } catch (Exception ignored) {}
                 encoder.release();
             }
+            if (encoderInputSurface != null) encoderInputSurface.release();
             if (muxer != null) {
                 if (muxerStarted) try { muxer.stop(); } catch (Exception ignored) {}
                 muxer.release();
@@ -177,40 +175,6 @@ final class CircleComposer {
         }
         if (!output.exists() || output.length() < 256) throw new IllegalStateException("MP4 не был создан");
         if (progress != null) progress.update(100, "Готово · звук " + (audio.isEmpty() ? "не добавлен" : "сохранён"));
-    }
-
-    private static void waitUntilFrameTime(long targetNs, BooleanSupplier cancelled) {
-        while (true) {
-            if (cancelled.getAsBoolean()) throw new java.util.concurrent.CancellationException("Создание отменено");
-            long remaining = targetNs - System.nanoTime();
-            if (remaining <= 0) return;
-            java.util.concurrent.locks.LockSupport.parkNanos(Math.min(remaining, 10_000_000L));
-        }
-    }
-
-    private static MediaCodec createEncoder() throws Exception {
-        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-            if (!info.isEncoder()) continue;
-            for (String type : info.getSupportedTypes()) {
-                if (!MediaFormat.MIMETYPE_VIDEO_AVC.equalsIgnoreCase(type)) continue;
-                MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
-                for (int color : caps.colorFormats) {
-                    if (color == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible) {
-                        return MediaCodec.createByCodecName(info.getName());
-                    }
-                }
-            }
-        }
-        throw new IllegalStateException("На устройстве не найден H.264-кодек с поддержкой YUV");
-    }
-
-    private static int waitForInput(MediaCodec encoder) {
-        long until = System.currentTimeMillis() + 3000;
-        while (System.currentTimeMillis() < until) {
-            int index = encoder.dequeueInputBuffer(CODEC_TIMEOUT_US);
-            if (index >= 0) return index;
-        }
-        return -1;
     }
 
     private static final class DrainState {
@@ -428,6 +392,75 @@ final class CircleComposer {
             r+=((p>>16)&255)*a;g+=((p>>8)&255)*a;b+=(p&255)*a;
         }
         return 0xff000000|(clamp((int)Math.round(r))<<16)|(clamp((int)Math.round(g))<<8)|clamp((int)Math.round(b));
+    }
+
+    /** Runs Telegram's ported RoundVideoOverlayRenderer on an EGL AVC input surface. */
+    private static final class EglBitmapRenderer {
+        private static final int EGL_RECORDABLE_ANDROID = 0x3142;
+        private final EGLDisplay display;
+        private final EGLContext context;
+        private final EGLSurface eglSurface;
+        private final int textureId;
+        private final int outputSize;
+        private final SurfaceTexture surfaceTexture;
+        private final Surface sourceSurface;
+        private final RoundVideoOverlayRenderer telegramRenderer;
+        private final float[] textureMatrix = new float[16];
+        EglBitmapRenderer(Context appContext, Surface encoderSurface, int size) {
+            outputSize = size;
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+            int[] version = new int[2];
+            if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, version, 0, version, 1)) throw new IllegalStateException("EGL initialization failed");
+            int[] attrs = {EGL14.EGL_RED_SIZE,8,EGL14.EGL_GREEN_SIZE,8,EGL14.EGL_BLUE_SIZE,8,EGL14.EGL_ALPHA_SIZE,8,EGL14.EGL_SURFACE_TYPE,EGL14.EGL_WINDOW_BIT,EGL14.EGL_RENDERABLE_TYPE,EGL14.EGL_OPENGL_ES2_BIT,EGL_RECORDABLE_ANDROID,1,EGL14.EGL_NONE};
+            EGLConfig[] configs = new EGLConfig[1]; int[] count = new int[1];
+            if (!EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, count, 0) || count[0] == 0) throw new IllegalStateException("EGL config unavailable");
+            int[] contextAttrs = {EGL14.EGL_CONTEXT_CLIENT_VERSION,2,EGL14.EGL_NONE};
+            context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, contextAttrs, 0);
+            int[] surfaceAttrs = {EGL14.EGL_NONE};
+            eglSurface = EGL14.eglCreateWindowSurface(display, configs[0], encoderSurface, surfaceAttrs, 0);
+            if (context == EGL14.EGL_NO_CONTEXT || eglSurface == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) throw new IllegalStateException("Unable to bind EGL encoder surface");
+            int[] ids = new int[1]; GLES20.glGenTextures(1, ids, 0); textureId = ids[0];
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
+            surfaceTexture = new SurfaceTexture(textureId);
+            surfaceTexture.setDefaultBufferSize(size, size);
+            sourceSurface = new Surface(surfaceTexture);
+            telegramRenderer = new RoundVideoOverlayRenderer(appContext, size, new Size(size, size), size, true);
+        }
+        void draw(Bitmap square, long presentationTimeNs, boolean watermark) {
+            try {
+                Canvas canvas = sourceSurface.lockCanvas(null);
+                canvas.drawColor(Color.BLACK);
+                canvas.drawBitmap(square, null, new Rect(0, 0, outputSize, outputSize), FILTER);
+                sourceSurface.unlockCanvasAndPost(canvas);
+            } catch (Exception e) { throw new IllegalStateException("Unable to submit frame to Telegram GL renderer", e); }
+            surfaceTexture.updateTexImage();
+            surfaceTexture.getTransformMatrix(textureMatrix);
+            GLES20.glViewport(0, 0, outputSize, outputSize);
+            telegramRenderer.render(textureId, textureMatrix, presentationTimeNs, outputSize, outputSize, watermark);
+            EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs);
+            if (!EGL14.eglSwapBuffers(display, eglSurface)) throw new IllegalStateException("EGL swap failed");
+        }
+        void release() {
+            telegramRenderer.release();
+            sourceSurface.release();
+            surfaceTexture.release();
+            EGL14.eglMakeCurrent(display,eglSurface,eglSurface,context);
+            GLES20.glDeleteTextures(1,new int[]{textureId},0);
+            EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);
+            EGL14.eglDestroySurface(display,eglSurface); EGL14.eglDestroyContext(display,context); EGL14.eglReleaseThread();
+        }
+    }
+
+    private static Bitmap renderSourceSquare(Bitmap source, int size, float zoom, float panX, float panY, boolean mirror) {
+        Bitmap square = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(square);
+        canvas.drawColor(Color.BLACK);
+        drawCenterCrop(canvas, source, size, size, FILTER, zoom, panX, panY, mirror);
+        return square;
     }
 
     private static final class Overlay {

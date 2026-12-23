@@ -72,7 +72,7 @@ jobs:
           fi
           exit "$result"
 
-      - name: Verify APK signature, launcher and five-megabyte limit
+      - name: Verify APK signature, launcher and ten-megabyte limit
         env:
           APK_PATH: android/app/build/outputs/apk/release/app-release.apk
         run: |
@@ -103,7 +103,7 @@ jobs:
           checksum = pathlib.Path(str(apk) + '.sha256')
           checksum.write_text(f'{digest}  {name}\n')
           install = pathlib.Path('handoff/INSTALL.txt')
-          install.write_text('КРУЖОК — Android-приложение для локального создания круглых видеосообщений.\nУстановите RoundVideoStudio.apk на Android 7.0 или новее. Выберите видео в системном picker, настройте отрезок и сохраните MP4 в выбранную папку или поделитесь им. Интернет приложению не требуется. APK подписан debug-ключом CI для ручной установки.\n')
+          install.write_text('КРУЖОК — Android-приложение для создания круглых видеосообщений.\nУстановите RoundVideoStudio.apk на Android 7.0 или новее. Конвертация выполняется локально; выберите папку для сохранения или поделитесь MP4. Для отправки через Telegram Bot API введите токен и chat_id; сеть используется только при отправке. APK подписан debug-ключом CI для ручной установки.\n')
           bundle = pathlib.Path('handoff/RoundVideoStudio.zip')
           with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
               for path in (apk, checksum, install):
@@ -151,5 +151,5 @@ jobs:
           gh release create "$tag" RoundVideoStudio.apk RoundVideoStudio.apk.sha256 RoundVideoStudio.zip \
             --repo "$GH_REPO" \
             --title "Кружок Android · build ${RUN_NUMBER}" \
-            --notes "Native offline video-circle creator. Signed APK, SHA-256 digest and ZIP bundle included. APK size is limited to 5,000,000 bytes."
+            --notes "Native Telegram video-circle converter with optional Bot API sendVideoNote. Conversion is local; network is used only on explicit send. Signed APK, SHA-256 digest and source ZIP included. APK and ZIP are limited to 10,000,000 bytes."
           echo "Direct ZIP: https://github.com/${GH_REPO}/releases/download/${tag}/RoundVideoStudio.zip" >> "$GITHUB_STEP_SUMMARY"

@@ -43,33 +43,58 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         ):
             self.assertIn(expected, main)
         self.assertIn("format.setInteger(MediaFormat.KEY_BIT_RATE, 531_426)", composer)
-        self.assertIn("AVCProfileConstrainedBaseline", composer)
-        self.assertIn("AVCLevel21", composer)  # 320x320 exceeds Level 2.0 macroblock limit.
-        self.assertIn("KEY_MAX_B_FRAMES, 0", composer)
-        self.assertIn("waitUntilFrameTime(realtimeEpochNs + ptsUs * 1000L, cancelled)", composer)
+        self.assertIn("COLOR_FormatSurface", composer)
+        self.assertIn("MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)", composer)
+        self.assertNotIn("MediaFormat.KEY_PROFILE", composer)
+        self.assertNotIn("MediaFormat.KEY_LEVEL", composer)
+        self.assertIn("encoder.signalEndOfInputStream()", composer)
+        self.assertIn("EGL_RECORDABLE_ANDROID", composer)
+        self.assertNotIn("waitUntilFrameTime", composer)  # Offline encoding keeps timestamps without artificial throttling.
         self.assertIn("clipFrames", main)
         self.assertIn("OUTPUT_FPS = 30", main)
         self.assertIn("BooleanSupplier cancelled", composer)
         self.assertIn("cancelled.getAsBoolean()", composer)
 
-    def test_app_runs_offline_and_uses_system_document_picker(self):
+    def test_local_conversion_and_optional_bot_upload_are_separate(self):
         main = (ROOT / "android/app/src/main/java/app/circlestudio/creator/MainActivity.java").read_text()
         manifest = (ROOT / "android/app/src/main/AndroidManifest.xml").read_text()
         self.assertIn("Intent.ACTION_OPEN_DOCUMENT", main)
         self.assertIn("Intent.ACTION_CREATE_DOCUMENT", main)
-        self.assertNotIn("android.permission.INTERNET", manifest)
-        self.assertNotIn("sendVideoNote", main)
+        self.assertIn("/sendVideoNote", main)
+        self.assertIn("postVideoNote(token, chatId", main)
+        self.assertIn("openInputStream(inputUri)", main)
+        self.assertIn("new java.io.FileInputStream(rendered)", main)
+        self.assertIn("android.permission.INTERNET", manifest)
+        self.assertIn("input.setSaveEnabled(false)", main)
+
+    def test_official_android_gl_renderer_port_is_in_export_path(self):
+        source = (ROOT / "android/app/src/main/java/app/circlestudio/creator/RoundVideoOverlayRenderer.java").read_text()
+        composer = JAVA.read_text()
+        for expected in (
+            "BLUR_SIZE = 48",
+            "BACKGROUND_GAUSSIAN_KERNEL_RADIUS = 4",
+            "BACKGROUND_GAUSSIAN_SIGMA = 1.75f",
+            "TEMPORAL_TIME_CONSTANT_NS = 280_000_000.0",
+            "LOGO_FRAME_COUNT = 27",
+            "radius = center + 2f",
+            "texture2D(sTexture, vTextureCoord)",
+        ):
+            self.assertIn(expected, source)
+        self.assertIn("RoundVideoOverlayRenderer(appContext", composer)
+        self.assertIn("telegramRenderer.render(textureId", composer)
+        self.assertIn("Telegram-Android` commit `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7", (ROOT / "THIRD_PARTY_NOTICES.md").read_text())
 
     def test_renderer_uses_requested_video_circle_parameters(self):
-        source = JAVA.read_text()
+        source = (ROOT / "android/app/src/main/java/app/circlestudio/creator/RoundVideoOverlayRenderer.java").read_text()
         for expected in (
-            "BLUR_SIDE = 48",
-            "GAUSSIAN_RADIUS = 4",
-            "GAUSSIAN_SIGMA = 1.75",
-            "outputSize*372f/1536f",
-            "outputSize*.2f",
-            "center+2f",
-            "Math.exp(-(i*i)/(2*GAUSSIAN_SIGMA*GAUSSIAN_SIGMA))",
+            "BLUR_SIZE = 48",
+            "BACKGROUND_GAUSSIAN_KERNEL_RADIUS = 4",
+            "BACKGROUND_GAUSSIAN_SIGMA = 1.75f",
+            "TEMPORAL_TIME_CONSTANT_NS = 280_000_000.0",
+            "texture2D(bTexture, vScreenTextureCoord).rgb * 0.25",
+            "float radius = center + 2f",
+            "Math.round(outputSize * 372f / 1536f)",
+            "Math.round(outputSize * 0.2f)",
         ):
             self.assertIn(expected, source)
 

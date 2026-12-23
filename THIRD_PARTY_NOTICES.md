@@ -7,11 +7,11 @@ This app uses the following overlay assets from the official Android source repo
 - `android/app/src/main/assets/plane_logo_plain.json`
 - `android/app/src/main/assets/round_blur_overlay_text.png`
 
-The 48×48 Gaussian background pass, 1.75 sigma, 0.25 background brightness, antialiased radius+2 circular mask, 27-frame plane cadence, 20%-of-frame plane size, and lower-right wordmark placement are implemented in `CircleComposer.java` based on `RoundVideoOverlayRenderer.java`.
+The export path includes a Java port of Telegram Android's `RoundVideoOverlayRenderer.java` in `android/app/src/main/java/app/circlestudio/creator/RoundVideoOverlayRenderer.java`; its GLES shader pipeline retains the upstream blur, temporal smoothing, mask and watermark geometry. Telegram's RLottie resource loading is adapted to the bundled Lottie Android library and Android asset files. `CircleComposer` feeds square source frames into the port through EGL and an external texture. The AVC encoder uses MediaCodec surface input and follows the upstream encoder-format shape (AVC, selected bitrate/FPS, one-second keyframe interval); `MediaMuxer` and the hardware codec remain platform-specific.
 
 Source (pinned revision): [`TelegramMessenger/Telegram-Android` commit `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7`](https://github.com/TelegramMessenger/Telegram-Android/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7).
 
-Upstream source file: [`RoundVideoOverlayRenderer.java`](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoOverlayRenderer.java).
+Upstream sources: [`RoundVideoOverlayRenderer.java`](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoOverlayRenderer.java) and [`RoundVideoCodecRecorder.java`](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCodecRecorder.java).
 
 The Telegram Android project is licensed under GNU GPL version 2. This application and the included derived overlay assets/code are distributed under GPL-2.0; see `LICENSE`.
 

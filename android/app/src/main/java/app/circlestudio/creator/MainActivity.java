@@ -54,6 +54,9 @@ public final class MainActivity extends Activity {
     private long previewPlayStartedAt;
     private long previewPlayOffsetMs;
     private TextView previewPlayButton, mirrorButton, watermarkButton, chatButton;
+    private Button sendOriginalButton, sendRenderedButton;
+    private android.widget.EditText botTokenInput, chatIdInput;
+    private String selectedVideoName = "video.mp4";
     private SeekBar zoomSeek, panXSeek, panYSeek;
     private final Runnable previewTicker = new Runnable() {
         @Override public void run() {
@@ -218,6 +221,38 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams recordLp = new LinearLayout.LayoutParams(-1, dp(48));
         recordLp.setMargins(0, 0, 0, dp(12));
         page.addView(record, recordLp);
+
+        LinearLayout botPanel = new LinearLayout(this);
+        botPanel.setOrientation(LinearLayout.VERTICAL);
+        botPanel.setPadding(dp(12), dp(10), dp(12), dp(12));
+        botPanel.setBackground(roundRect(0xff1a1b20, 14, 0xff393a43));
+        botPanel.addView(text("Отправка видеосообщения через Telegram-бота", 14, 0xfff1eff6, true));
+        TextView botHint = text("Интернет используется только при отправке. Оригинал уйдёт без изменений; второй вариант отправляет готовый кружок. Бот должен быть запущен в чате получателя.", 12, 0xffaaaab4, false);
+        botHint.setMaxLines(4);
+        botPanel.addView(botHint);
+        botTokenInput = editText("Токен Telegram-бота (не сохраняется)", true);
+        LinearLayout.LayoutParams tokenLp = new LinearLayout.LayoutParams(-1, dp(48));
+        tokenLp.setMargins(0, dp(7), 0, 0);
+        botPanel.addView(botTokenInput, tokenLp);
+        chatIdInput = editText("chat_id получателя", false);
+        LinearLayout.LayoutParams chatLp = new LinearLayout.LayoutParams(-1, dp(48));
+        chatLp.setMargins(0, dp(7), 0, 0);
+        botPanel.addView(chatIdInput, chatLp);
+        sendOriginalButton = button("Отправить оригинал без изменений", true);
+        sendOriginalButton.setEnabled(false);
+        sendOriginalButton.setOnClickListener(v -> sendVideoNote(true));
+        LinearLayout.LayoutParams sendOriginalLp = new LinearLayout.LayoutParams(-1, dp(48));
+        sendOriginalLp.setMargins(0, dp(8), 0, 0);
+        botPanel.addView(sendOriginalButton, sendOriginalLp);
+        sendRenderedButton = button("Отправить созданный кружок", false);
+        sendRenderedButton.setEnabled(false);
+        sendRenderedButton.setOnClickListener(v -> sendVideoNote(false));
+        LinearLayout.LayoutParams sendRenderedLp = new LinearLayout.LayoutParams(-1, dp(48));
+        sendRenderedLp.setMargins(0, dp(7), 0, 0);
+        botPanel.addView(sendRenderedButton, sendRenderedLp);
+        LinearLayout.LayoutParams botPanelLp = new LinearLayout.LayoutParams(-1, -2);
+        botPanelLp.setMargins(0, 0, 0, dp(12));
+        page.addView(botPanel, botPanelLp);
 
         LinearLayout sizeRow = new LinearLayout(this);
         sizeRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -420,6 +455,8 @@ public final class MainActivity extends Activity {
                     if (nameIndex >= 0) name = cursor.getString(nameIndex);
                 }
             } catch (Exception ignored) {}
+            selectedVideoName = name == null || name.trim().isEmpty() ? "video.mp4" : name;
+            sendOriginalButton.setEnabled(true);
             fileLabel.setText(name + "  ·  " + formatTime(durationMs));
             int availableFrames = Math.max(15, (int)Math.min(MAX_CLIP_SECONDS * OUTPUT_FPS, durationMs * OUTPUT_FPS / 1000L));
             clipFrames = Math.min(clipFrames, availableFrames);
@@ -432,6 +469,7 @@ public final class MainActivity extends Activity {
             shareButton.setVisibility(View.GONE);
             saveButton.setVisibility(View.GONE);
             lastOutput = null;
+            sendRenderedButton.setEnabled(false);
             updateClipText();
             loadPreviewFrame(selectedStartMs, 0);
         } catch (Exception e) {
@@ -562,6 +600,7 @@ public final class MainActivity extends Activity {
                     progressLabel.setText("Готово · " + formatBytes(output.length()) + " · MP4");
                     shareButton.setVisibility(View.VISIBLE);
                     saveButton.setVisibility(View.VISIBLE);
+                    sendRenderedButton.setEnabled(true);
                     toast("Кружок готов");
                 });
             } catch (Exception e) {
@@ -588,6 +627,100 @@ public final class MainActivity extends Activity {
         intent.putExtra(Intent.EXTRA_TITLE, "krugochek.mp4");
         try { startActivityForResult(intent, SAVE_OUTPUT); }
         catch (Exception e) { toast("Не удалось открыть сохранение файла"); }
+    }
+
+    private void sendVideoNote(boolean original) {
+        Uri inputUri = selectedVideo;
+        File rendered = lastOutput;
+        if (original && inputUri == null) { toast("Сначала выберите видео"); return; }
+        if (!original && (rendered == null || !rendered.exists())) { toast("Сначала создайте кружок"); return; }
+        String token = botTokenInput.getText().toString().trim();
+        String chatId = chatIdInput.getText().toString().trim();
+        if (!token.matches("[0-9]+:[A-Za-z0-9_-]{20,}")) { toast("Проверьте токен бота"); return; }
+        if (chatId.isEmpty()) { toast("Введите chat_id получателя"); return; }
+        Button button = original ? sendOriginalButton : sendRenderedButton;
+        String oldLabel = button.getText().toString();
+        button.setEnabled(false);
+        button.setText("Отправляем…");
+        worker.execute(() -> {
+            String result;
+            try {
+                boolean ok = postVideoNote(token, chatId, inputUri, rendered, original ? selectedVideoName : "krugochek.mp4", original);
+                result = ok ? "Видеосообщение отправлено" : "Telegram не принял видео. Проверьте формат, chat_id и права бота.";
+            } catch (Exception e) {
+                result = "Не удалось отправить. Проверьте соединение, токен, chat_id и формат файла.";
+            }
+            String finalResult = result;
+            runOnUiThread(() -> {
+                button.setEnabled(original ? selectedVideo != null : lastOutput != null && lastOutput.exists());
+                button.setText(oldLabel);
+                toast(finalResult);
+            });
+        });
+    }
+
+    private boolean postVideoNote(String token, String chatId, Uri inputUri, File rendered,
+                                  String fileName, boolean original) throws Exception {
+        String boundary = "----RoundVideoStudio" + java.util.UUID.randomUUID().toString().replace("-", "");
+        java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
+                new java.net.URL("https://api.telegram.org/bot" + token + "/sendVideoNote").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setConnectTimeout(20_000);
+        connection.setReadTimeout(180_000);
+        connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        connection.setRequestProperty("Accept", "application/json");
+        connection.setChunkedStreamingMode(64 * 1024);
+        try {
+            try (java.io.OutputStream out = connection.getOutputStream()) {
+                writeMultipartField(out, boundary, "chat_id", chatId);
+                String safeName = (fileName == null ? "video.mp4" : fileName).replaceAll("[^A-Za-z0-9._-]", "_");
+                String mime = original ? getContentResolver().getType(inputUri) : "video/mp4";
+                if (mime == null || !mime.startsWith("video/")) mime = "video/mp4";
+                writeAscii(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"video_note\"; filename=\"" + safeName + "\"\r\nContent-Type: " + mime + "\r\n\r\n");
+                try (java.io.InputStream in = original ? getContentResolver().openInputStream(inputUri) : new java.io.FileInputStream(rendered)) {
+                    if (in == null) throw new java.io.IOException("Cannot read video");
+                    byte[] buffer = new byte[64 * 1024]; int n;
+                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                }
+                writeAscii(out, "\r\n--" + boundary + "--\r\n");
+            }
+            int code = connection.getResponseCode();
+            java.io.InputStream response = code >= 200 && code < 400 ? connection.getInputStream() : connection.getErrorStream();
+            if (response == null) return false;
+            String body;
+            try (java.io.InputStream in = response; java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
+                byte[] buffer = new byte[4096]; int n;
+                while ((n = in.read(buffer)) != -1) bytes.write(buffer, 0, n);
+                body = bytes.toString("UTF-8");
+            }
+            return code >= 200 && code < 300 && body.replaceAll("\\s", "").contains("\"ok\":true");
+        } finally { connection.disconnect(); }
+    }
+
+    private void writeMultipartField(java.io.OutputStream out, String boundary, String name, String value) throws java.io.IOException {
+        writeAscii(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n");
+    }
+
+    private void writeAscii(java.io.OutputStream out, String value) throws java.io.IOException {
+        out.write(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private android.widget.EditText editText(String hint, boolean secret) {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setTextSize(13);
+        input.setTextColor(0xfff1eff6);
+        input.setHintTextColor(0xff85858f);
+        input.setHint(hint);
+        input.setPadding(dp(10), 0, dp(10), 0);
+        input.setBackground(roundRect(0xff101114, 9, 0xff393a43));
+        input.setInputType(secret
+                ? android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                : android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        input.setSaveEnabled(false);
+        if (secret && Build.VERSION.SDK_INT >= 26) input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        return input;
     }
 
     private void shareOutput() {
