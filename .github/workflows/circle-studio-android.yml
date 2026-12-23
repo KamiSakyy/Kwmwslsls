@@ -90,23 +90,29 @@ jobs:
         env:
           APK_PATH: android/app/build/outputs/apk/release/app-release.apk
         run: |
-          set -euxo pipefail
-          echo "APK_NAME=${APK_NAME:-unset}"
-          mkdir -p handoff/package
-          cp "$APK_PATH" "handoff/package/${APK_NAME}"
-          sha256sum "handoff/package/${APK_NAME}" > "handoff/package/${APK_NAME}.sha256"
-          cat > handoff/package/INSTALL.txt <<'EOF'
-          КРУЖОК — Android-приложение для создания круговых видеосообщений.
-          Установите RoundVideoStudio.apk на Android 7.0 или новее.
-          Выберите видео через системный picker, настройте отрезок и отправьте MP4 через кнопку «Поделиться».
-          SHA-256 указан в RoundVideoStudio.apk.sha256. APK подписан debug-ключом CI для ручной установки.
-          EOF
-          (cd handoff/package && zip -9 -q ../RoundVideoStudio.zip RoundVideoStudio.apk RoundVideoStudio.apk.sha256 INSTALL.txt)
-          mv "handoff/package/${APK_NAME}" "handoff/${APK_NAME}"
-          mv "handoff/package/${APK_NAME}.sha256" "handoff/${APK_NAME}.sha256"
-          rm -rf handoff/package
-          unzip -t handoff/RoundVideoStudio.zip
-          (cd handoff && sha256sum -c RoundVideoStudio.apk.sha256)
+          set -euo pipefail
+          mkdir -p handoff
+          python3 - <<'PY'
+          import hashlib, os, pathlib, zipfile
+          source = pathlib.Path(os.environ['APK_PATH'])
+          name = os.environ['APK_NAME']
+          apk = pathlib.Path('handoff') / name
+          apk.write_bytes(source.read_bytes())
+          digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+          checksum = pathlib.Path(str(apk) + '.sha256')
+          checksum.write_text(f'{digest}  {name}\\n')
+          install = pathlib.Path('handoff/INSTALL.txt')
+          install.write_text('КРУЖОК — Android-приложение для создания круговых видеосообщений.\\nУстановите RoundVideoStudio.apk на Android 7.0 или новее. Выберите видео через системный picker, настройте отрезок и отправьте MP4 через кнопку «Поделиться». APK подписан debug-ключом CI для ручной установки.\\n')
+          bundle = pathlib.Path('handoff/RoundVideoStudio.zip')
+          with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+              for path in (apk, checksum, install):
+                  archive.write(path, path.name)
+          with zipfile.ZipFile(bundle) as archive:
+              assert archive.testzip() is None
+              assert set(archive.namelist()) == {name, name + '.sha256', 'INSTALL.txt'}
+          assert hashlib.sha256(apk.read_bytes()).hexdigest() == digest
+          print(f'APK: {apk.stat().st_size} bytes; SHA-256: {digest}; ZIP: {bundle.stat().st_size} bytes')
+          PY
 
       - name: Save APK bundle to handoff/
         if: github.event_name != 'pull_request'
