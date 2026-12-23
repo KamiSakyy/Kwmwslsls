@@ -3,6 +3,9 @@ plugins {
     id 'com.chaquo.python' version '17.0.0'
 }
 
+def appVersionName = project.findProperty('appVersionName') ?: '1.1'
+def appVersionCode = project.findProperty('appVersionCode') ?: '110'
+
 android {
     namespace 'ru.kwmwslsls.pybox'
     compileSdk 36
@@ -11,8 +14,8 @@ android {
         minSdk 24
         targetSdk 35
         ndk { abiFilters 'arm64-v8a' }
-        versionCode 3
-        versionName '1.1.0'
+        versionCode appVersionCode.toInteger()
+        versionName appVersionName.toString()
         python {
             version '3.12'
             buildPython 'python3'

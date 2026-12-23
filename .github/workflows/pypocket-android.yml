@@ -62,8 +62,13 @@ jobs:
           done
           cat ../pypocket-gradle.log
           if (( result != 0 )); then
-            grep -E '(^FAILURE:|^\* What went wrong:|^\* Where:|^\* Try:|^> |^e: |error:|AAPT:|resource .*not found|not found|Could not resolve|was not found|No matching|Exception|failed linking)' ../pypocket-gradle.log | tail -n 35 > ../pypocket-gradle-tail.txt
-            if [[ ! -s ../pypocket-gradle-tail.txt ]]; then tail -n 20 ../pypocket-gradle.log > ../pypocket-gradle-tail.txt; fi
+            tail -n 80 ../pypocket-gradle.log > ../pypocket-gradle-tail.txt
+            {
+              echo '### Gradle failure details'
+              echo '```text'
+              cat ../pypocket-gradle-tail.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
             while IFS= read -r line; do
               safe="${line//'%'/'%25'}"
               safe="${safe//$'\\r'/'%0D'}"
