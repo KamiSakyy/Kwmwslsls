@@ -44,3 +44,5 @@ if __name__ == "__main__":
     unittest.main()
 
 # CI workflow changes are validated on every Circle Studio build.
+
+# The reference downloader workflow also gets exercised alongside asset tests.

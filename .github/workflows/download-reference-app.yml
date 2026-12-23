@@ -6,6 +6,7 @@ on:
     branches: ['**']
     paths:
       - '.github/workflows/download-reference-app.yml'
+      - 'scripts/test_circle_assets.py'
   workflow_dispatch:
 
 permissions:
