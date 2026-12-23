@@ -34,4 +34,6 @@ android {
 
 dependencies {
     implementation 'com.airbnb.android:lottie:6.6.7'
+    // Same MP4 box library used by Telegram Android's MP4Builder.createFileTypeBox.
+    implementation 'com.googlecode.mp4parser:isoparser:1.0.6'
 }

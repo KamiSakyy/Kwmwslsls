@@ -101,9 +101,13 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         self.assertIn("private int outputSize = 384", main)
         self.assertIn("private static final int FPS = 20", composer)
         self.assertIn("KEY_BIT_RATE, 356_750", composer)
-        self.assertIn("enforceTelegramIsomFtyp(output)", composer)
-        self.assertIn("boxType != 0x66747970 || boxSize != 32", composer)
-        self.assertIn("'i','s','o','m','i','s','o','2','a','v','c','1','m','p','4','1'", composer)
+        ftyp = (ROOT / "android/app/src/main/java/app/circlestudio/creator/TelegramIsomFtyp.java").read_text()
+        gradle = (ROOT / "android/app/build.gradle").read_text()
+        self.assertIn("TelegramIsomFtyp.rewrite(output)", composer)
+        self.assertIn("new FileTypeBox(\"isom\", 512, compatibleBrands)", ftyp)
+        self.assertIn("compatibleBrands.add(\"avc1\")", ftyp)
+        self.assertIn("patchChunkOffsets(temp, delta)", ftyp)
+        self.assertIn("com.googlecode.mp4parser:isoparser:1.0.6", gradle)
 
     def test_renderer_uses_requested_video_circle_parameters(self):
         source = (ROOT / "android/app/src/main/java/app/circlestudio/creator/RoundVideoOverlayRenderer.java").read_text()
