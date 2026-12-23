@@ -85,3 +85,5 @@ jobs:
           retention-days: 30
 
 # Keep download metadata visible in the workflow run summary.
+
+# Source extraction is restricted to the three listed static files.
