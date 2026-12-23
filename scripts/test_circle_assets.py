@@ -38,3 +38,5 @@ class TelegramOverlayAssetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# CI workflow changes are validated on every Circle Studio build.
