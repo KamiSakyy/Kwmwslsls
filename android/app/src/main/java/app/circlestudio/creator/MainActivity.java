@@ -43,7 +43,10 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService previewWorker = Executors.newSingleThreadExecutor();
     private final Handler previewHandler = new Handler(Looper.getMainLooper());
-    private int previewRequestId;
+    private volatile int previewRequestId;
+    private final java.util.concurrent.atomic.AtomicBoolean previewTaskRunning = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile long pendingPreviewTimeMs;
+    private volatile int pendingPreviewFrame;
     private boolean previewPlaying;
     private long previewPlayStartedAt;
     private long previewPlayOffsetMs;
@@ -134,6 +137,8 @@ public final class MainActivity extends Activity {
         }
         preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        preview.setClickable(true);
+        preview.setFocusable(true);
         preview.setOnTouchListener((view, event) -> {
             switch (event.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
@@ -471,28 +476,53 @@ public final class MainActivity extends Activity {
 
     private void loadPreviewFrame(long timeMs, int frame) {
         if (selectedVideo == null) return;
-        final int request = ++previewRequestId;
-        final Uri sourceUri = selectedVideo;
-        final int size = outputSize;
+        pendingPreviewTimeMs = Math.max(0, timeMs);
+        pendingPreviewFrame = frame;
+        previewRequestId++;
+        schedulePreviewRender();
+    }
+
+    private void schedulePreviewRender() {
+        if (!previewTaskRunning.compareAndSet(false, true)) return;
         previewWorker.execute(() -> {
-            Bitmap source = null;
-            try {
-                MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-                retriever.setDataSource(this, sourceUri);
-                source = retriever.getFrameAtTime(Math.max(0, timeMs) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
-                retriever.release();
-                if (source == null) return;
-                Bitmap result = CircleComposer.createPreview(this, source, size, frame, cropZoom, cropPanX, cropPanY, mirror, watermark);
-                source.recycle();
-                runOnUiThread(() -> {
-                    if (request == previewRequestId && !isFinishing()) {
-                        preview.setImageBitmap(result);
-                        View placeholder = (View)((FrameLayout)preview.getParent()).getTag();
-                        if (placeholder != null) placeholder.setVisibility(View.GONE);
-                    } else result.recycle();
-                });
-            } catch (Exception ignored) {
-                if (source != null && !source.isRecycled()) source.recycle();
+            while (true) {
+                final int request = previewRequestId;
+                final Uri sourceUri = selectedVideo;
+                final long timeMs = pendingPreviewTimeMs;
+                final int frame = pendingPreviewFrame;
+                final int size = outputSize;
+                final float zoom = cropZoom, panX = cropPanX, panY = cropPanY;
+                final boolean flip = mirror, drawWatermark = watermark;
+                Bitmap source = null;
+                Bitmap result = null;
+                try {
+                    if (sourceUri == null) return;
+                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                    retriever.setDataSource(this, sourceUri);
+                    try { source = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST); }
+                    finally { retriever.release(); }
+                    if (source != null) {
+                        result = CircleComposer.createPreview(this, source, size, frame, zoom, panX, panY, flip, drawWatermark);
+                        source.recycle(); source = null;
+                    }
+                } catch (Exception ignored) {
+                    if (source != null && !source.isRecycled()) source.recycle();
+                }
+                if (result != null) {
+                    final Bitmap rendered = result;
+                    runOnUiThread(() -> {
+                        if (request == previewRequestId && !isFinishing()) {
+                            preview.setImageBitmap(rendered);
+                            View placeholder = (View)((FrameLayout)preview.getParent()).getTag();
+                            if (placeholder != null) placeholder.setVisibility(View.GONE);
+                        } else rendered.recycle();
+                    });
+                }
+                if (request == previewRequestId) {
+                    previewTaskRunning.set(false);
+                    if (request != previewRequestId) schedulePreviewRender();
+                    return;
+                }
             }
         });
     }
