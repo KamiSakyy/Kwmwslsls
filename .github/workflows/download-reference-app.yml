@@ -1,4 +1,5 @@
 name: Download user-provided reference app
+# Retry event trigger: this workflow only downloads and inspects the supplied binary.
 
 on:
   push:
