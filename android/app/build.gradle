@@ -9,6 +9,7 @@ def appVersionCode = project.findProperty('appVersionCode') ?: '110'
 android {
     namespace 'ru.kwmwslsls.pybox'
     compileSdk 36
+    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId 'ru.kwmwslsls.pybox'
         minSdk 24
