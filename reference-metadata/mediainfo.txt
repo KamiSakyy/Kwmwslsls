@@ -1,0 +1,218 @@
+General
+Count                                    : 359
+Count of stream of this kind             : 1
+Kind of stream                           : General
+Kind of stream                           : General
+Stream identifier                        : 0
+Count of video streams                   : 1
+Count of audio streams                   : 1
+Video_Format_List                        : AVC
+Video_Format_WithHint_List               : AVC
+Codecs Video                             : AVC
+Video_Language_List                      : English
+Audio_Format_List                        : AAC LC
+Audio_Format_WithHint_List               : AAC LC
+Audio codecs                             : AAC LC
+Audio_Language_List                      : English
+Audio_Channels_Total                     : 1
+Complete name                            : reference.mp4
+File name extension                      : reference.mp4
+File name                                : reference
+File extension                           : mp4
+Format                                   : MPEG-4
+Format                                   : MPEG-4
+Format/Extensions usually used           : braw mov mp4 m4v m4a m4b m4p m4r 3ga 3gpa 3gpp 3gp 3gpp2 3g2 k3g jpm jpx mqv ismv isma ismt f4a f4b f4v
+Commercial name                          : MPEG-4
+Format profile                           : Base Media
+Internet media type                      : video/mp4
+Codec ID                                 : isom
+Codec ID                                 : isom (isom/iso2/avc1/mp41)
+Codec ID/Url                             : http://www.apple.com/quicktime/download/standalone.html
+CodecID_Compatible                       : isom/iso2/avc1/mp41
+File size                                : 333219
+File size                                : 325 KiB
+File size                                : 325 KiB
+File size                                : 325 KiB
+File size                                : 325 KiB
+File size                                : 325.4 KiB
+Duration                                 : 6255
+Duration                                 : 6 s 255 ms
+Duration                                 : 6 s 255 ms
+Duration                                 : 6 s 255 ms
+Duration                                 : 00:00:06.255
+Duration                                 : 00:00:06:02
+Duration                                 : 00:00:06.255 (00:00:06:02)
+Overall bit rate mode                    : VBR
+Overall bit rate mode                    : Variable
+Overall bit rate                         : 426179
+Overall bit rate                         : 426 kb/s
+Frame rate                               : 10.871
+Frame rate                               : 10.871 FPS
+Frame count                              : 68
+Stream size                              : 3396
+Stream size                              : 3.32 KiB (1%)
+Stream size                              : 3 KiB
+Stream size                              : 3.3 KiB
+Stream size                              : 3.32 KiB
+Stream size                              : 3.316 KiB
+Stream size                              : 3.32 KiB (1%)
+Proportion of this stream                : 0.01019
+HeaderSize                               : 32
+DataSize                                 : 329839
+FooterSize                               : 3348
+IsStreamable                             : No
+Encoded date                             : 2026-12-23 15:12:30 UTC
+Tagged date                              : 2026-12-23 15:12:30 UTC
+File last modification date              : 2026-12-23 19:44:41 UTC
+File last modification date (local)      : 2026-12-23 19:44:41
+
+Video
+Count                                    : 399
+Count of stream of this kind             : 1
+Kind of stream                           : Video
+Kind of stream                           : Video
+Stream identifier                        : 0
+StreamOrder                              : 1
+ID                                       : 2
+ID                                       : 2
+Format                                   : AVC
+Format                                   : AVC
+Format/Info                              : Advanced Video Codec
+Format/Url                               : http://developers.videolan.org/x264.html
+Commercial name                          : AVC
+Format profile                           : Constrained Baseline@L2
+Format settings                          : 1 Ref Frames
+Format settings, CABAC                   : No
+Format settings, CABAC                   : No
+Format settings, Reference frames        : 1
+Format settings, Reference frames        : 1 frame
+Internet media type                      : video/H264
+Muxing mode                              : Container profile=Baseline@L0.2
+Codec ID                                 : avc1
+Codec ID/Info                            : Advanced Video Coding
+Duration                                 : 6255
+Duration                                 : 6 s 255 ms
+Duration                                 : 6 s 255 ms
+Duration                                 : 6 s 255 ms
+Duration                                 : 00:00:06.255
+Duration                                 : 00:00:06:02
+Duration                                 : 00:00:06.255 (00:00:06:02)
+Bit rate                                 : 356764
+Bit rate                                 : 357 kb/s
+Width                                    : 384
+Width                                    : 384 pixels
+Height                                   : 384
+Height                                   : 384 pixels
+Sampled_Width                            : 384
+Sampled_Height                           : 384
+Pixel aspect ratio                       : 1.000
+Display aspect ratio                     : 1.000
+Display aspect ratio                     : 1.000
+Rotation                                 : 0.000
+Frame rate mode                          : VFR
+Frame rate mode                          : Variable
+Frame rate                               : 10.871
+Frame rate                               : 10.871 FPS
+Minimum frame rate                       : 9.970
+Minimum frame rate                       : 9.970 FPS
+Maximum frame rate                       : 20.053
+Maximum frame rate                       : 20.053 FPS
+Frame count                              : 68
+Standard                                 : Component
+Color space                              : YUV
+Chroma subsampling                       : 4:2:0
+Chroma subsampling                       : 4:2:0
+Bit depth                                : 8
+Bit depth                                : 8 bits
+Scan type                                : Progressive
+Scan type                                : Progressive
+Bits/(Pixel*Frame)                       : 0.223
+Stream size                              : 278953
+Stream size                              : 272 KiB (84%)
+Stream size                              : 272 KiB
+Stream size                              : 272 KiB
+Stream size                              : 272 KiB
+Stream size                              : 272.4 KiB
+Stream size                              : 272 KiB (84%)
+Proportion of this stream                : 0.83715
+Title                                    : VideoHandle
+Language                                 : en
+Language                                 : English
+Language                                 : English
+Language                                 : en
+Language                                 : eng
+Language                                 : en
+Encoded date                             : 2026-12-23 15:12:19 UTC
+Tagged date                              : 2026-12-23 15:12:30 UTC
+colour_description_present               : Yes
+colour_description_present_Source        : Stream
+Color range                              : Limited
+colour_range_Source                      : Stream
+Color primaries                          : BT.601 NTSC
+colour_primaries_Source                  : Stream
+Transfer characteristics                 : BT.709
+transfer_characteristics_Source          : Stream
+Matrix coefficients                      : BT.601
+matrix_coefficients_Source               : Stream
+Codec configuration box                  : avcC
+
+Audio
+Count                                    : 285
+Count of stream of this kind             : 1
+Kind of stream                           : Audio
+Kind of stream                           : Audio
+Stream identifier                        : 0
+StreamOrder                              : 0
+ID                                       : 1
+ID                                       : 1
+Format                                   : AAC
+Format                                   : AAC LC
+Format/Info                              : Advanced Audio Codec Low Complexity
+Commercial name                          : AAC
+Format_AdditionalFeatures                : LC
+Codec ID                                 : mp4a-40-2
+Duration                                 : 6202
+Duration                                 : 6 s 202 ms
+Duration                                 : 6 s 202 ms
+Duration                                 : 6 s 202 ms
+Duration                                 : 00:00:06.202
+Duration                                 : 00:00:06.202
+Bit rate mode                            : VBR
+Bit rate mode                            : Variable
+Bit rate                                 : 66150
+Bit rate                                 : 66.2 kb/s
+Nominal bit rate                         : 48000
+Nominal bit rate                         : 48.0 kb/s
+Channel(s)                               : 1
+Channel(s)                               : 1 channel
+Channel positions                        : Front: C
+Channel positions                        : 1/0/0
+Channel layout                           : M
+Samples per frame                        : 1024
+Sampling rate                            : 48000
+Sampling rate                            : 48.0 kHz
+Samples count                            : 297696
+Frame rate                               : 46.875
+Frame rate                               : 46.875 FPS (1024 SPF)
+Frame count                              : 290
+Compression mode                         : Lossy
+Compression mode                         : Lossy
+Stream size                              : 50870
+Stream size                              : 49.7 KiB (15%)
+Stream size                              : 50 KiB
+Stream size                              : 50 KiB
+Stream size                              : 49.7 KiB
+Stream size                              : 49.68 KiB
+Stream size                              : 49.7 KiB (15%)
+Proportion of this stream                : 0.15266
+Title                                    : SoundHandle
+Language                                 : en
+Language                                 : English
+Language                                 : English
+Language                                 : en
+Language                                 : eng
+Language                                 : en
+Encoded date                             : 2026-12-23 15:12:19 UTC
+Tagged date                              : 2026-12-23 15:12:30 UTC
+
+
