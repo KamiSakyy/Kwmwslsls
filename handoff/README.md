@@ -1,11 +1,9 @@
-# Release handoff artifacts
+# Circle Studio — release files
 
-All TSUYU release APKs and source ZIP archives are stored in this folder:
+Each successful GitHub Actions build stores the current Android installer, SHA-256 digest and ZIP bundle here:
 
-- **Latest source code bundle (no APK):** `TSUYU-v1.2-source.zip` — full Android project source (`android/`, `.github/`, `scripts/`, `README.md`, `.gitignore`), excluding any `.apk`, private signing keys, or credentials.
-- **Latest debug-signed installer (GitHub Actions Gradle):** `TSUYU-v1.2-debug-signed.apk` (Android 7.0+, signed with Gradle `signingConfigs.debug`).
-- **Earlier release-key installers & bundles:** `TSUYU-v1.1.apk`, `TSUYU-v1.1-public.zip`, `TSUYU-v1.0.apk`, `TSUYU-v1.0-public.zip`.
+- `RoundVideoStudio.apk` — signed Android installer.
+- `RoundVideoStudio.apk.sha256` — SHA-256 digest for the APK.
+- `RoundVideoStudio.zip` — installer, checksum and installation notes in one archive.
 
-GitHub Actions (`.github/workflows/android.yml`) automatically saves both the built APK (`TSUYU-vX.Y-debug-signed.apk`) and source-only ZIP (`TSUYU-vX.Y-source.zip`) into `handoff/` whenever a build is published with `[publish-apk]`.
-
-Private signing keys (`.local/`, `android/keystore/`) remain Git-ignored and must never be committed or published.
+The release ZIP is also attached to the matching GitHub Release. APK builds are capped at 5,000,000 bytes by CI.

@@ -1,0 +1,132 @@
+name: Circle Studio Android APK
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'android/**'
+      - 'scripts/test_circle_assets.py'
+      - '.github/workflows/pypocket-android.yml'
+      - 'THIRD_PARTY_NOTICES.md'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'scripts/test_circle_assets.py'
+      - '.github/workflows/pypocket-android.yml'
+      - 'THIRD_PARTY_NOTICES.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  JAVA_VERSION: '17'
+  APK_NAME: RoundVideoStudio.apk
+
+jobs:
+  build:
+    name: Build, sign and package native video-circle app
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK platform
+        run: sdkmanager --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify Telegram overlay assets and rendering parameters
+        run: python3 scripts/test_circle_assets.py
+
+      - name: Build minified, signed Android APK
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease
+
+      - name: Verify APK signature, launcher and five-megabyte limit
+        env:
+          APK_PATH: android/app/build/outputs/apk/release/app-release.apk
+        run: |
+          set -euo pipefail
+          test -s "$APK_PATH"
+          bytes=$(stat -c '%s' "$APK_PATH")
+          echo "APK: ${bytes} bytes" >> "$GITHUB_STEP_SUMMARY"
+          if (( bytes > 5000000 )); then
+            echo "APK is ${bytes} bytes; required maximum is 5,000,000 bytes" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK_PATH" | grep -F "launchable-activity: name='app.circlestudio.creator.MainActivity'"
+
+      - name: Prepare APK, SHA-256 and ZIP bundle
+        env:
+          APK_PATH: android/app/build/outputs/apk/release/app-release.apk
+        run: |
+          set -euo pipefail
+          mkdir -p handoff/package
+          cp "$APK_PATH" "handoff/package/${APK_NAME}"
+          sha256sum "handoff/package/${APK_NAME}" > "handoff/package/${APK_NAME}.sha256"
+          cat > handoff/package/INSTALL.txt <<'EOF'
+          КРУЖОК — Android-приложение для создания круговых видеосообщений.
+          Установите RoundVideoStudio.apk на Android 7.0 или новее.
+          Выберите видео через системный picker, настройте отрезок и отправьте MP4 через кнопку «Поделиться».
+          SHA-256 указан в RoundVideoStudio.apk.sha256. APK подписан debug-ключом CI для ручной установки.
+          EOF
+          (cd handoff/package && zip -9 -q ../RoundVideoStudio.zip RoundVideoStudio.apk RoundVideoStudio.apk.sha256 INSTALL.txt)
+          mv "handoff/package/${APK_NAME}" "handoff/${APK_NAME}"
+          mv "handoff/package/${APK_NAME}.sha256" "handoff/${APK_NAME}.sha256"
+          rm -rf handoff/package
+          unzip -t handoff/RoundVideoStudio.zip
+          (cd handoff && sha256sum -c RoundVideoStudio.apk.sha256)
+
+      - name: Save APK bundle to handoff/
+        if: github.event_name != 'pull_request'
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f handoff/RoundVideoStudio.apk handoff/RoundVideoStudio.apk.sha256 handoff/RoundVideoStudio.zip
+          if ! git diff --cached --quiet; then
+            git commit -m "Add signed Circle Studio APK bundle [skip ci]"
+            git push origin "HEAD:${BRANCH_NAME}"
+          fi
+
+      - name: Upload installable APK and ZIP bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: CircleStudio-Android
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            handoff/RoundVideoStudio.apk.sha256
+            handoff/RoundVideoStudio.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish direct APK and ZIP download
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          tag="circle-studio-build-${RUN_NUMBER}"
+          cp handoff/RoundVideoStudio.apk RoundVideoStudio.apk
+          cp handoff/RoundVideoStudio.apk.sha256 RoundVideoStudio.apk.sha256
+          cp handoff/RoundVideoStudio.zip RoundVideoStudio.zip
+          gh release create "$tag" RoundVideoStudio.apk RoundVideoStudio.apk.sha256 RoundVideoStudio.zip \
+            --repo "$GH_REPO" \
+            --title "Кружок Android · build ${RUN_NUMBER}" \
+            --notes "Native offline video-circle creator. Signed APK, SHA-256 digest and ZIP bundle included. APK size is limited to 5,000,000 bytes."
+          echo "Direct ZIP: https://github.com/${GH_REPO}/releases/download/${tag}/RoundVideoStudio.zip" >> "$GITHUB_STEP_SUMMARY"

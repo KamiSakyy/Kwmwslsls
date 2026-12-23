@@ -1,28 +1,18 @@
 plugins {
     alias(libs.plugins.android.application)
-    id 'com.chaquo.python' version '17.0.0'
 }
 
-def appVersionName = project.findProperty('appVersionName') ?: '1.1'
-def appVersionCode = project.findProperty('appVersionCode') ?: '110'
-
 android {
-    namespace 'ru.kwmwslsls.pybox'
+    namespace 'app.circlestudio.creator'
     compileSdk 36
-    buildFeatures { buildConfig true }
     defaultConfig {
-        applicationId 'ru.kwmwslsls.pybox'
+        applicationId 'app.circlestudio.creator'
         minSdk 24
         targetSdk 35
-        ndk { abiFilters 'arm64-v8a' }
-        versionCode appVersionCode.toInteger()
-        versionName appVersionName.toString()
-        python {
-            version '3.12'
-            buildPython 'python3'
-            pip { install 'requests==2.32.3' }
-        }
+        versionCode 1
+        versionName '1.0.0'
     }
+    buildFeatures { buildConfig false }
     buildTypes {
         release {
             minifyEnabled true
@@ -31,21 +21,17 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
-
-    packaging {
-        jniLibs {
-            // Compress CPython and its native modules instead of storing every ELF uncompressed.
-            useLegacyPackaging = true
-        }
-    }
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    packaging {
+        resources {
+            excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
 }
 
 dependencies {
-    implementation 'androidx.appcompat:appcompat:1.7.0'
-    implementation 'com.google.android.material:material:1.14.0'
+    implementation 'com.airbnb.android:lottie:6.6.7'
 }

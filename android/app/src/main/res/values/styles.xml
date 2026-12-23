@@ -1,24 +1,12 @@
 <resources>
-    <style name="Theme.PyPocket" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.CircleStudio" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="colorPrimary">@color/pocket_primary</item>
-        <item name="colorOnPrimary">@color/pocket_on_primary</item>
-        <item name="colorPrimaryContainer">@color/pocket_primary_container</item>
-        <item name="colorOnPrimaryContainer">@color/pocket_on_primary_container</item>
-        <item name="colorSecondary">@color/pocket_secondary</item>
-        <item name="colorTertiary">@color/pocket_tertiary</item>
-        <item name="colorSurface">@color/pocket_surface</item>
-        <item name="colorOnSurface">@color/pocket_text</item>
-        <item name="colorSurfaceVariant">@color/pocket_surface_container</item>
-        <item name="colorOnSurfaceVariant">@color/pocket_muted</item>
-        <item name="colorOutline">@color/pocket_outline</item>
-        <item name="colorError">@color/pocket_error</item>
-        <item name="android:statusBarColor">@color/pocket_night</item>
-        <item name="android:navigationBarColor">@color/pocket_night</item>
+        <item name="android:colorAccent">#D7C2FF</item>
+        <item name="android:windowBackground">#101114</item>
+        <item name="android:statusBarColor">#101114</item>
+        <item name="android:navigationBarColor">#101114</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">@color/pocket_night</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
     </style>
 </resources>

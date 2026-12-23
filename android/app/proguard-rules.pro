@@ -1,6 +1,4 @@
-# Keep the Java launcher entry point and its Android-created constructor.
--keep public class ru.kwmwslsls.tsuyu.MainActivity { public <init>(); }
-
-# Preserve names for Python interop and readable release crash traces.
+-keep public class app.circlestudio.creator.MainActivity { public <init>(); }
+-keep public class app.circlestudio.creator.RoundFileProvider { public <init>(); }
 -keepattributes *Annotation*,SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

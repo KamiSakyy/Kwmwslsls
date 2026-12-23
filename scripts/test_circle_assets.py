@@ -1,0 +1,40 @@
+import json
+import pathlib
+import re
+import struct
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+JAVA = ROOT / "android/app/src/main/java/app/circlestudio/creator/CircleComposer.java"
+ASSETS = ROOT / "android/app/src/main/assets"
+
+
+class TelegramOverlayAssetTests(unittest.TestCase):
+    def test_official_lottie_is_present_and_has_expected_timeline(self):
+        composition = json.loads((ASSETS / "plane_logo_plain.json").read_text())
+        self.assertEqual(composition["w"], 512)
+        self.assertEqual(composition["h"], 512)
+        self.assertEqual(composition["fr"], 60)
+        self.assertGreaterEqual(len(composition["layers"]), 1)
+
+    def test_official_telegram_wordmark_png_dimensions(self):
+        png = (ASSETS / "round_blur_overlay_text.png").read_bytes()
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", png[16:24]), (248, 248))
+
+    def test_renderer_uses_requested_video_circle_parameters(self):
+        source = JAVA.read_text()
+        for expected in (
+            "BLUR_SIDE = 48",
+            "GAUSSIAN_RADIUS = 4",
+            "GAUSSIAN_SIGMA = 1.75",
+            "outputSize*372f/1536f",
+            "outputSize*.2f",
+            "center+2f",
+            "Math.exp(-(i*i)/(2*GAUSSIAN_SIGMA*GAUSSIAN_SIGMA))",
+        ):
+            self.assertIn(expected, source)
+
+
+if __name__ == "__main__":
+    unittest.main()

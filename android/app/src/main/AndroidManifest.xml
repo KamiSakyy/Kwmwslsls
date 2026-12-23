@@ -1,8 +1,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET" />
-    <application android:allowBackup="false" android:icon="@drawable/ic_pypocket_logo" android:label="PyPocket" android:theme="@style/Theme.PyPocket" android:usesCleartextTraffic="false">
-        <activity android:name="ru.kwmwslsls.tsuyu.MainActivity" android:exported="true" android:screenOrientation="unspecified" android:windowSoftInputMode="adjustResize">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_round_logo"
+        android:label="Кружок"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.CircleStudio">
+        <activity
+            android:name="app.circlestudio.creator.MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
         </activity>
+        <provider
+            android:name="app.circlestudio.creator.RoundFileProvider"
+            android:authorities="app.circlestudio.creator.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

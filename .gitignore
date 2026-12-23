@@ -16,13 +16,13 @@ android/keystore/
 *.pem
 *.key
 
-# Local handoff binaries; track public TSUYU APKs and source/public ZIPs (never private key bundles)
+# Keep only public, signed Circle Studio deliverables in the handoff folder
 /handoff/*
 !/handoff/.gitkeep
 !/handoff/README.md
-!/handoff/TSUYU-v*.apk
-!/handoff/TSUYU-v*-public.zip
-!/handoff/TSUYU-v*-source.zip
+!/handoff/RoundVideoStudio.apk
+!/handoff/RoundVideoStudio.apk.sha256
+!/handoff/RoundVideoStudio.zip
 
 # Scratch assets and parser/test environments
 .scratch/
