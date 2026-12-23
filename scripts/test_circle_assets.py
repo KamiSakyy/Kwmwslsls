@@ -38,8 +38,16 @@ class TelegramOverlayAssetTests(unittest.TestCase):
             "watermark",
             "chatPreview",
             "Отменить создание",
+            "requestDisallowInterceptTouchEvent(true)",
+            "private int outputSize = 320",
         ):
             self.assertIn(expected, main)
+        self.assertIn("format.setInteger(MediaFormat.KEY_BIT_RATE, 531_426)", composer)
+        self.assertIn("AVCProfileBaseline", composer)
+        self.assertIn("KEY_MAX_B_FRAMES, 0", composer)
+        self.assertIn("waitUntilFrameTime(realtimeEpochNs + ptsUs * 1000L, cancelled)", composer)
+        self.assertIn("clipFrames", main)
+        self.assertIn("OUTPUT_FPS = 30", main)
         self.assertIn("BooleanSupplier cancelled", composer)
         self.assertIn("cancelled.getAsBoolean()", composer)
 

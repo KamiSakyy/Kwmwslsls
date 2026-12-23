@@ -21,6 +21,7 @@ import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaMuxer;
 import android.net.Uri;
+import android.os.Build;
 import android.view.Surface;
 
 import com.airbnb.lottie.LottieComposition;
@@ -89,9 +90,19 @@ final class CircleComposer {
             if (output.exists()) output.delete();
             MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size, size);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
-            format.setInteger(MediaFormat.KEY_BIT_RATE, size == 480 ? 1_400_000 : 850_000);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, 531_426);
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
             format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            int avcLevel = size <= 320 ? MediaCodecInfo.CodecProfileLevel.AVCLevel2
+                    : size <= 360 ? MediaCodecInfo.CodecProfileLevel.AVCLevel21
+                    : MediaCodecInfo.CodecProfileLevel.AVCLevel3;
+            format.setInteger(MediaFormat.KEY_LEVEL, avcLevel);
+            format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_NTSC);
+            format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
+            format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+            if (Build.VERSION.SDK_INT >= 29) format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
             encoder = createEncoder();
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             muxer = new MediaMuxer(output.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -101,9 +112,10 @@ final class CircleComposer {
 
             long lastOutputPts = -1;
             int encodedFrames = 0;
+            long realtimeEpochNs = System.nanoTime();
             for (int frame = 0; frame < frameCount; frame++) {
-                if (cancelled.getAsBoolean()) throw new java.util.concurrent.CancellationException("Создание отменено");
                 long ptsUs = frame * 1_000_000L / FPS;
+                waitUntilFrameTime(realtimeEpochNs + ptsUs * 1000L, cancelled);
                 long sourceUs = Math.min(endUs - 1, startUs + ptsUs);
                 Bitmap source = retriever.getFrameAtTime(sourceUs, MediaMetadataRetriever.OPTION_CLOSEST);
                 if (source == null) throw new IllegalStateException("В выбранном фрагменте не удалось прочитать кадр");
@@ -161,6 +173,15 @@ final class CircleComposer {
         }
         if (!output.exists() || output.length() < 256) throw new IllegalStateException("MP4 не был создан");
         if (progress != null) progress.update(100, "Готово · звук " + (audio.isEmpty() ? "не добавлен" : "сохранён"));
+    }
+
+    private static void waitUntilFrameTime(long targetNs, BooleanSupplier cancelled) {
+        while (true) {
+            if (cancelled.getAsBoolean()) throw new java.util.concurrent.CancellationException("Создание отменено");
+            long remaining = targetNs - System.nanoTime();
+            if (remaining <= 0) return;
+            java.util.concurrent.locks.LockSupport.parkNanos(Math.min(remaining, 10_000_000L));
+        }
     }
 
     private static MediaCodec createEncoder() throws Exception {

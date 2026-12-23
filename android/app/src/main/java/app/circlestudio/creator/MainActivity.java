@@ -52,7 +52,7 @@ public final class MainActivity extends Activity {
     private final Runnable previewTicker = new Runnable() {
         @Override public void run() {
             if (!previewPlaying || selectedVideo == null) return;
-            long clipOffset = (System.currentTimeMillis() - previewPlayStartedAt + previewPlayOffsetMs) % Math.max(1, clipSeconds * 1000L);
+            long clipOffset = (System.currentTimeMillis() - previewPlayStartedAt + previewPlayOffsetMs) % Math.max(1, clipDurationMs());
             long atMs = selectedStartMs + clipOffset;
             loadPreviewFrame(atMs, (int)(atMs * 30L / 1000L));
             previewHandler.postDelayed(this, 350);
@@ -61,8 +61,10 @@ public final class MainActivity extends Activity {
     private Uri selectedVideo;
     private long durationMs;
     private long selectedStartMs;
-    private int clipSeconds = 10;
-    private int outputSize = 480;
+    private int clipFrames = 300;
+    private static final int OUTPUT_FPS = 30;
+    private long clipDurationMs() { return Math.round(clipFrames * 1000.0 / OUTPUT_FPS); }
+    private int outputSize = 320;
     private boolean includeAudio = true;
     private boolean mirror = false;
     private boolean watermark = true;
@@ -71,7 +73,7 @@ public final class MainActivity extends Activity {
     private float lastTouchX, lastTouchY, lastPinchDistance;
     private ImageView preview;
     private FrameLayout previewContainer;
-    private TextView fileLabel, clipLabel, progressLabel, size360, size480, audioButton, createButton, shareButton, saveButton;
+    private TextView fileLabel, clipLabel, progressLabel, size320, size360, size480, audioButton, createButton, shareButton, saveButton;
     private SeekBar startSeek, durationSeek;
     private ProgressBar progress;
     private File lastOutput;
@@ -135,6 +137,7 @@ public final class MainActivity extends Activity {
         preview.setOnTouchListener((view, event) -> {
             switch (event.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
+                    view.getParent().requestDisallowInterceptTouchEvent(true);
                     lastTouchX = event.getX(); lastTouchY = event.getY();
                     return true;
                 case android.view.MotionEvent.ACTION_POINTER_DOWN:
@@ -156,6 +159,8 @@ public final class MainActivity extends Activity {
                 case android.view.MotionEvent.ACTION_POINTER_UP:
                     lastPinchDistance = 0; return true;
                 case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    view.getParent().requestDisallowInterceptTouchEvent(false);
                     lastPinchDistance = 0; refreshPreview(); return true;
             }
             return true;
@@ -167,7 +172,7 @@ public final class MainActivity extends Activity {
         circleWrap.setTag(empty);
         stageContent.addView(circleWrap, box(232, 232));
 
-        TextView badge = text("360 / 480  ·  1:1  ·  MP4", 12, 0xffd7c2ff, true);
+        TextView badge = text("320 / 360 / 480  ·  1:1  ·  MP4", 12, 0xffd7c2ff, true);
         badge.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-1, -2);
         badgeLp.setMargins(0, dp(14), 0, 0);
@@ -203,15 +208,15 @@ public final class MainActivity extends Activity {
 
         LinearLayout sizeRow = new LinearLayout(this);
         sizeRow.setGravity(Gravity.CENTER_VERTICAL);
-        sizeRow.addView(text("Размер круга", 13, 0xffc5c3cd, true), new LinearLayout.LayoutParams(0, -2, 1));
-        size360 = text("360 px", 13, 0xffc5c3cd, true);
-        size480 = text("480 px", 13, 0xfff1eff6, true);
-        styleChoice(size360, false);
-        styleChoice(size480, true);
+        sizeRow.addView(text("Размер", 12, 0xffc5c3cd, true), new LinearLayout.LayoutParams(0, -2, 1));
+        size320 = text("320", 12, 0xfff1eff6, true);
+        size360 = text("360", 12, 0xffc5c3cd, true);
+        size480 = text("480", 12, 0xffc5c3cd, true);
+        styleChoice(size320, true); styleChoice(size360, false); styleChoice(size480, false);
+        size320.setOnClickListener(v -> setSize(320));
         size360.setOnClickListener(v -> setSize(360));
         size480.setOnClickListener(v -> setSize(480));
-        sizeRow.addView(size360);
-        sizeRow.addView(size480);
+        sizeRow.addView(size320); sizeRow.addView(size360); sizeRow.addView(size480);
         page.addView(sizeRow);
 
         TextView cropTitle = text("Кадрирование · масштаб 1×", 12, 0xffc5c3cd, true);
@@ -257,7 +262,7 @@ public final class MainActivity extends Activity {
         startSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(0xffd7c2ff));
         startSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar seekBar, int value, boolean user) {
-                selectedStartMs = value * 1000L;
+                selectedStartMs = Math.round(value * 1000.0 / OUTPUT_FPS);
                 updateClipText();
                 if (user && !previewPlaying) loadPreviewFrame(selectedStartMs, (int)(selectedStartMs * 30L / 1000L));
             }
@@ -269,18 +274,18 @@ public final class MainActivity extends Activity {
         LinearLayout durationRow = new LinearLayout(this);
         durationRow.setGravity(Gravity.CENTER_VERTICAL);
         durationRow.addView(text("Длительность", 12, 0xffaaaab4, false), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView durationValue = text("10 с", 12, 0xfff1eff6, true);
+        TextView durationValue = text("10.0 с", 12, 0xfff1eff6, true);
         durationRow.addView(durationValue);
         page.addView(durationRow);
         durationSeek = new SeekBar(this);
-        durationSeek.setMax(MAX_CLIP_SECONDS - 1);
-        durationSeek.setProgress(9);
+        durationSeek.setMax(MAX_CLIP_SECONDS * OUTPUT_FPS - 15);
+        durationSeek.setProgress(300 - 15);
         durationSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffd7c2ff));
         durationSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(0xffd7c2ff));
         durationSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar seekBar, int value, boolean user) {
-                clipSeconds = value + 1;
-                durationValue.setText(clipSeconds + " с");
+                clipFrames = value + 15;
+                durationValue.setText(String.format(Locale.US, "%.1f с", clipDurationMs() / 1000.0));
                 updateClipText();
                 updateStartLimit();
             }
@@ -410,11 +415,11 @@ public final class MainActivity extends Activity {
                 }
             } catch (Exception ignored) {}
             fileLabel.setText(name + "  ·  " + formatTime(durationMs));
-            int availableSeconds = Math.max(1, (int) Math.min(MAX_CLIP_SECONDS, durationMs / 1000L));
-            clipSeconds = Math.min(clipSeconds, availableSeconds);
-            durationSeek.setProgress(clipSeconds - 1);
-            long maxStart = Math.max(0, durationMs - clipSeconds * 1000L);
-            startSeek.setMax((int) Math.min(Integer.MAX_VALUE, maxStart / 1000L));
+            int availableFrames = Math.max(15, (int)Math.min(MAX_CLIP_SECONDS * OUTPUT_FPS, durationMs * OUTPUT_FPS / 1000L));
+            clipFrames = Math.min(clipFrames, availableFrames);
+            durationSeek.setProgress(clipFrames - 15);
+            long maxStart = Math.max(0, durationMs - clipDurationMs());
+            startSeek.setMax((int)Math.min(Integer.MAX_VALUE, maxStart * OUTPUT_FPS / 1000L));
             selectedStartMs = 0;
             startSeek.setProgress(0);
             updateStartLimit();
@@ -431,6 +436,7 @@ public final class MainActivity extends Activity {
 
     private void setSize(int value) {
         outputSize = value;
+        styleChoice(size320, value == 320);
         styleChoice(size360, value == 360);
         styleChoice(size480, value == 480);
         if (selectedVideo != null) refreshPreview();
@@ -504,7 +510,7 @@ public final class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 File output = new File(new File(getCacheDir(), "roundouts"), "round_" + System.currentTimeMillis() + ".mp4");
-                CircleComposer.compose(this, selectedVideo, output, outputSize, selectedStartMs, clipSeconds * 1000L, includeAudio,
+                CircleComposer.compose(this, selectedVideo, output, outputSize, selectedStartMs, clipDurationMs(), includeAudio,
                     cropZoom, cropPanX, cropPanY, mirror, watermark, () -> cancelRequested,
                     (value, message) -> runOnUiThread(() -> {
                         progress.setProgress(value);
@@ -560,14 +566,14 @@ public final class MainActivity extends Activity {
 
     private void updateStartLimit() {
         if (durationMs <= 0) return;
-        int maxStart = (int) Math.max(0, (durationMs - clipSeconds * 1000L) / 1000L);
+        int maxStart = (int)Math.max(0, (durationMs - clipDurationMs()) * OUTPUT_FPS / 1000L);
         startSeek.setMax(maxStart);
         if (startSeek.getProgress() > maxStart) startSeek.setProgress(maxStart);
-        selectedStartMs = startSeek.getProgress() * 1000L;
+        selectedStartMs = Math.round(startSeek.getProgress() * 1000.0 / OUTPUT_FPS);
     }
 
     private void updateClipText() {
-        clipLabel.setText("Фрагмент: " + clipSeconds + " секунд · начало " + formatTime(selectedStartMs));
+        clipLabel.setText(String.format(Locale.US, "Фрагмент: %.1f с · начало %s", clipDurationMs() / 1000.0, formatTime(selectedStartMs)));
     }
 
     private TextView optionChip(String label) {
