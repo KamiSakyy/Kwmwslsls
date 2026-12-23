@@ -1,93 +1,38 @@
-name: Download user-provided reference app
-# Retry event trigger: this workflow only downloads and inspects the supplied binary.
+name: Probe Telegram reference video
 
 on:
   push:
     branches: ['**']
     paths:
       - '.github/workflows/download-reference-app.yml'
-      - 'scripts/test_circle_assets.py'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  download:
+  probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Download the direct reference URL
-        shell: bash
+      - name: Download reference
         run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 \
-            'https://profound-commitment-production-93d43680.up.railway.app/download/c5bb8171d577495fa4cc0c78d6c558a508708da5c939f02f' \
-            --output reference-download.bin
-          python3 - <<'PY'
-          import hashlib, os, pathlib, zipfile
-          p = pathlib.Path('reference-download.bin')
-          data = p.read_bytes()
-          report = [f'Bytes: {len(data)}', f'SHA-256: {hashlib.sha256(data).hexdigest()}', f'First 16 bytes (hex): {data[:16].hex()}']
-          if zipfile.is_zipfile(p):
-              with zipfile.ZipFile(p) as z:
-                  report.append('Format: ZIP')
-                  report.extend(f'ZIP entry: {entry.file_size} bytes | {entry.filename}' for entry in z.infolist())
-                  bad = z.testzip()
-                  if bad:
-                      raise SystemExit(f'Corrupt ZIP member: {bad}')
-          else:
-              report.append('Format: non-ZIP binary (signature shown above)')
-          pathlib.Path('reference-report.txt').write_text('\n'.join(report) + '\n')
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
-              summary.write('\n## User-provided reference download\n\n' + '\n'.join(f'- {line}' for line in report) + '\n')
-          for line in report:
-              safe = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print(f'::notice title=Reference download::{safe}')
-          PY
-      - name: Import source files for static review
-        shell: bash
-        env:
-          BRANCH_NAME: ${{ github.ref_name }}
+          curl --fail --location --retry 3 --retry-all-errors --max-time 300 \
+            'https://profound-commitment-production-93d43680.up.railway.app/download/e7c74a62511096de6986966b4352772fe74d90766bfb11dc' \
+            --output reference.mp4
+          ls -l reference.mp4; sha256sum reference.mp4
+      - name: Probe
         run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import pathlib, zipfile
-          source = pathlib.Path('reference-download.bin')
-          allowed = {'src/App.tsx', 'package.json', 'index.html'}
-          destination = pathlib.Path('reference-source')
-          with zipfile.ZipFile(source) as archive:
-              for info in archive.infolist():
-                  name = info.filename
-                  if name not in allowed:
-                      continue
-                  if pathlib.PurePosixPath(name).is_absolute() or '..' in pathlib.PurePosixPath(name).parts:
-                      raise SystemExit(f'Unsafe source path: {name}')
-                  target = destination / name
-                  target.parent.mkdir(parents=True, exist_ok=True)
-                  target.write_bytes(archive.read(info))
-          if not (destination / 'src/App.tsx').is_file():
-              raise SystemExit('Reference bundle does not contain src/App.tsx')
-          PY
-          export GH_TOKEN="${{ github.token }}"
-          export GH_REPO="${{ github.repository }}"
-          for file in reference-source/src/App.tsx reference-source/package.json reference-source/index.html; do
-            encoded=$(base64 -w 0 "$file")
-            gh api "repos/$GH_REPO/contents/$file" --method PUT \
-              --field message='Import user-provided app source for static feature review [skip ci]' \
-              --field content="$encoded" \
-              --field branch="$BRANCH_NAME" >/dev/null
-          done
-      - name: Upload downloaded reference for inspection
-        uses: actions/upload-artifact@v4
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg mediainfo
+          ffprobe -v error -show_format -show_streams -of json reference.mp4 | tee probe.json
+          mediainfo --Full reference.mp4 | tee mediainfo.txt
+          ffprobe -v error -select_streams v -show_entries packet=pts,duration,size,flags -of csv reference.mp4 > packets.csv; cat packets.csv
+          ffmpeg -v error -i reference.mp4 -vf "select='not(mod(n,15))'" -vsync vfr frame_%02d.png
+      - uses: actions/upload-artifact@v4
         with:
-          name: user-provided-reference-download
+          name: reference-probe
           path: |
-            reference-download.bin
-            reference-report.txt
-            reference-source/
-          if-no-files-found: error
-          retention-days: 30
-
-# Keep download metadata visible in the workflow run summary.
-
-# Source extraction is restricted to the three listed static files.
+            reference.mp4
+            probe.json
+            mediainfo.txt
+            packets.csv
+            frame_*.png
