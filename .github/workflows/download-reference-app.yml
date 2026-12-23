@@ -8,12 +8,16 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   inspect:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
       - name: Download the user-provided Telegram sample through Actions
         shell: bash
         run: |
@@ -46,6 +50,20 @@ jobs:
                   fields=('index','codec_type','codec_name','profile','level','width','height','pix_fmt','r_frame_rate','avg_frame_rate','bit_rate','sample_rate','channels','channel_layout','color_range','color_space','color_transfer','time_base','nb_frames','tags')
                   f.write('Stream: '+json.dumps({k:stream.get(k) for k in fields if k in stream},ensure_ascii=False)+'\n\n')
           PY
+      - name: Save inspected metadata report on the working branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p technical-reference
+          cp telegram-sample-ffprobe.json technical-reference/telegram-sample-ffprobe.json
+          cp telegram-sample-sha256.txt technical-reference/telegram-sample-sha256.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add technical-reference/telegram-sample-ffprobe.json technical-reference/telegram-sample-sha256.txt
+          if ! git diff --cached --quiet; then
+            git commit -m 'Record Telegram sample video metadata [skip ci]'
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
       - name: Upload original sample and ffprobe report
         uses: actions/upload-artifact@v4
         with:
