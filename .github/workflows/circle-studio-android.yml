@@ -10,6 +10,7 @@ on:
       - '.github/workflows/circle-studio-android.yml'
       - '.github/workflows/pypocket-android.yml'
       - 'THIRD_PARTY_NOTICES.md'
+      - 'technical-reference/**'
   pull_request:
     paths:
       - 'android/**'
@@ -17,6 +18,7 @@ on:
       - '.github/workflows/circle-studio-android.yml'
       - '.github/workflows/pypocket-android.yml'
       - 'THIRD_PARTY_NOTICES.md'
+      - 'technical-reference/**'
   workflow_dispatch:
 
 permissions:
@@ -108,7 +110,7 @@ jobs:
           with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
               for path in (apk, checksum, install):
                   archive.write(path, path.name)
-              for root in ('android', 'scripts'):
+              for root in ('android', 'scripts', 'technical-reference'):
                   for path in sorted(pathlib.Path(root).rglob('*')):
                       if path.is_file() and not any(part in {'.gradle', 'build', '.idea'} for part in path.parts):
                           archive.write(path, pathlib.Path('source') / path)
@@ -120,6 +122,7 @@ jobs:
               assert {name, name + '.sha256', 'INSTALL.txt'} <= names
               assert 'source/android/app/src/main/java/app/circlestudio/creator/MainActivity.java' in names
               assert 'source/android/app/src/main/java/app/circlestudio/creator/CircleComposer.java' in names
+              assert 'source/technical-reference/telegram-sample-ffprobe.json' in names
           assert hashlib.sha256(apk.read_bytes()).hexdigest() == digest
           if bundle.stat().st_size > 10_000_000:
               raise SystemExit(f'ZIP is {bundle.stat().st_size} bytes; required maximum is 10,000,000 bytes')

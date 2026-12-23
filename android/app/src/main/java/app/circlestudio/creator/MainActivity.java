@@ -71,9 +71,9 @@ public final class MainActivity extends Activity {
     private long durationMs;
     private long selectedStartMs;
     private int clipFrames = 300;
-    private static final int OUTPUT_FPS = 30;
+    private static final int OUTPUT_FPS = 20;
     private long clipDurationMs() { return Math.round(clipFrames * 1000.0 / OUTPUT_FPS); }
-    private int outputSize = 320;
+    private int outputSize = 384;
     private boolean includeAudio = true;
     private boolean mirror = false;
     private boolean watermark = true;
@@ -82,7 +82,7 @@ public final class MainActivity extends Activity {
     private float lastTouchX, lastTouchY, lastPinchDistance;
     private ImageView preview;
     private FrameLayout previewContainer;
-    private TextView fileLabel, clipLabel, progressLabel, size320, size360, size480, audioButton, createButton, shareButton, saveButton;
+    private TextView fileLabel, clipLabel, progressLabel, size320, size360, size384, size480, audioButton, createButton, shareButton, saveButton;
     private SeekBar startSeek, durationSeek;
     private ProgressBar progress;
     private File lastOutput;
@@ -188,7 +188,7 @@ public final class MainActivity extends Activity {
         circleWrap.setTag(empty);
         stageContent.addView(circleWrap, box(232, 232));
 
-        TextView badge = text("320 / 360 / 480  ·  1:1  ·  MP4", 12, 0xffd7c2ff, true);
+        TextView badge = text("384 / 320 / 360 / 480  ·  1:1  ·  MP4", 12, 0xffd7c2ff, true);
         badge.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-1, -2);
         badgeLp.setMargins(0, dp(14), 0, 0);
@@ -259,12 +259,14 @@ public final class MainActivity extends Activity {
         sizeRow.addView(text("Размер", 12, 0xffc5c3cd, true), new LinearLayout.LayoutParams(0, -2, 1));
         size320 = text("320", 12, 0xfff1eff6, true);
         size360 = text("360", 12, 0xffc5c3cd, true);
+        size384 = text("384", 12, 0xfff1eff6, true);
         size480 = text("480", 12, 0xffc5c3cd, true);
-        styleChoice(size320, true); styleChoice(size360, false); styleChoice(size480, false);
+        styleChoice(size320, false); styleChoice(size360, false); styleChoice(size384, true); styleChoice(size480, false);
         size320.setOnClickListener(v -> setSize(320));
         size360.setOnClickListener(v -> setSize(360));
+        size384.setOnClickListener(v -> setSize(384));
         size480.setOnClickListener(v -> setSize(480));
-        sizeRow.addView(size320); sizeRow.addView(size360); sizeRow.addView(size480);
+        sizeRow.addView(size320); sizeRow.addView(size360); sizeRow.addView(size384); sizeRow.addView(size480);
         page.addView(sizeRow);
 
         TextView cropTitle = text("Кадрирование · масштаб 1×", 12, 0xffc5c3cd, true);
@@ -482,6 +484,7 @@ public final class MainActivity extends Activity {
         outputSize = value;
         styleChoice(size320, value == 320);
         styleChoice(size360, value == 360);
+        styleChoice(size384, value == 384);
         styleChoice(size480, value == 480);
         if (selectedVideo != null) refreshPreview();
     }

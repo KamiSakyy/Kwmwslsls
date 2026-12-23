@@ -57,7 +57,7 @@ final class CircleComposer {
     private static final int GAUSSIAN_RADIUS = 4;
     private static final double GAUSSIAN_SIGMA = 1.75;
     private static final int LOGO_FRAMES = 27;
-    private static final int FPS = 30;
+    private static final int FPS = 20;
     private static final long CODEC_TIMEOUT_US = 10_000;
     private static final Paint FILTER = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private static Overlay cachedPreviewOverlay;
@@ -109,7 +109,7 @@ final class CircleComposer {
             // Matches Telegram's RoundVideoCodecRecorder.createVideoEncoderFormat: surface input,
             // AVC bitrate/FPS and one-second keyframe interval; let the device choose supported profile/level.
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-            format.setInteger(MediaFormat.KEY_BIT_RATE, 531_426);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, 356_750);
             format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
             encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);

@@ -39,10 +39,11 @@ class TelegramOverlayAssetTests(unittest.TestCase):
             "chatPreview",
             "Отменить создание",
             "requestDisallowInterceptTouchEvent(true)",
-            "private int outputSize = 320",
+            "private int outputSize = 384",
+            "size384.setOnClickListener(v -> setSize(384))",
         ):
             self.assertIn(expected, main)
-        self.assertIn("format.setInteger(MediaFormat.KEY_BIT_RATE, 531_426)", composer)
+        self.assertIn("format.setInteger(MediaFormat.KEY_BIT_RATE, 356_750)", composer)
         self.assertIn("COLOR_FormatSurface", composer)
         self.assertIn("MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)", composer)
         self.assertNotIn("MediaFormat.KEY_PROFILE", composer)
@@ -51,7 +52,8 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         self.assertIn("EGL_RECORDABLE_ANDROID", composer)
         self.assertNotIn("waitUntilFrameTime", composer)  # Offline encoding keeps timestamps without artificial throttling.
         self.assertIn("clipFrames", main)
-        self.assertIn("OUTPUT_FPS = 30", main)
+        self.assertIn("OUTPUT_FPS = 20", main)
+        self.assertIn("private static final int FPS = 20", composer)
         self.assertIn("BooleanSupplier cancelled", composer)
         self.assertIn("cancelled.getAsBoolean()", composer)
 
@@ -83,6 +85,22 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         self.assertIn("RoundVideoOverlayRenderer(appContext", composer)
         self.assertIn("telegramRenderer.render(textureId", composer)
         self.assertIn("Telegram-Android` commit `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7", (ROOT / "THIRD_PARTY_NOTICES.md").read_text())
+
+    def test_sample_video_metadata_is_the_export_target(self):
+        report = json.loads((ROOT / "technical-reference/telegram-sample-ffprobe.json").read_text())
+        fmt = report["format"]
+        self.assertEqual(fmt["tags"]["major_brand"], "isom")
+        self.assertEqual(fmt["tags"]["compatible_brands"], "isomiso2avc1mp41")
+        video = next(stream for stream in report["streams"] if stream["codec_type"] == "video")
+        audio = next(stream for stream in report["streams"] if stream["codec_type"] == "audio")
+        self.assertEqual((video["width"], video["height"], video["r_frame_rate"]), (384, 384, "20/1"))
+        self.assertEqual((video["profile"], video["level"]), ("Constrained Baseline", 20))
+        self.assertEqual((audio["codec_name"], audio["profile"], audio["sample_rate"], audio["channels"]), ("aac", "LC", "48000", 1))
+        main = (ROOT / "android/app/src/main/java/app/circlestudio/creator/MainActivity.java").read_text()
+        composer = JAVA.read_text()
+        self.assertIn("private int outputSize = 384", main)
+        self.assertIn("private static final int FPS = 20", composer)
+        self.assertIn("KEY_BIT_RATE, 356_750", composer)
 
     def test_renderer_uses_requested_video_circle_parameters(self):
         source = (ROOT / "android/app/src/main/java/app/circlestudio/creator/RoundVideoOverlayRenderer.java").read_text()
