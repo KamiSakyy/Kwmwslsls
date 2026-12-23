@@ -15,7 +15,11 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         self.assertEqual(composition["w"], 512)
         self.assertEqual(composition["h"], 512)
         self.assertEqual(composition["fr"], 60)
+        self.assertEqual(composition["ip"], 20)
+        self.assertEqual(composition["op"] - composition["ip"], 54)
         self.assertGreaterEqual(len(composition["layers"]), 1)
+        renderer = JAVA.read_text()
+        self.assertIn("overlay.plane.setFrame(20 + (frame%LOGO_FRAMES)*2)", renderer)
 
     def test_official_telegram_wordmark_png_dimensions(self):
         png = (ASSETS / "round_blur_overlay_text.png").read_bytes()

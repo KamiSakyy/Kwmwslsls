@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
@@ -37,6 +39,22 @@ public final class MainActivity extends Activity {
     private static final int PICK_VIDEO = 7102;
     private static final int MAX_CLIP_SECONDS = 60;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService previewWorker = Executors.newSingleThreadExecutor();
+    private final Handler previewHandler = new Handler(Looper.getMainLooper());
+    private int previewRequestId;
+    private boolean previewPlaying;
+    private long previewPlayStartedAt;
+    private long previewPlayOffsetMs;
+    private TextView previewPlayButton;
+    private final Runnable previewTicker = new Runnable() {
+        @Override public void run() {
+            if (!previewPlaying || selectedVideo == null) return;
+            long clipOffset = (System.currentTimeMillis() - previewPlayStartedAt + previewPlayOffsetMs) % Math.max(1, clipSeconds * 1000L);
+            long atMs = selectedStartMs + clipOffset;
+            loadPreviewFrame(atMs, (int)(atMs * 30L / 1000L));
+            previewHandler.postDelayed(this, 350);
+        }
+    };
     private Uri selectedVideo;
     private long durationMs;
     private long selectedStartMs;
@@ -113,8 +131,16 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-1, -2);
         badgeLp.setMargins(0, dp(14), 0, 0);
         stageContent.addView(badge, badgeLp);
+        previewPlayButton = text("▶  Предпросмотр", 13, 0xfff1eff6, true);
+        previewPlayButton.setGravity(Gravity.CENTER);
+        previewPlayButton.setBackground(roundRect(0xff292a31, 12, 0xff45464f));
+        previewPlayButton.setPadding(dp(18), dp(10), dp(18), dp(10));
+        previewPlayButton.setOnClickListener(v -> togglePreview());
+        LinearLayout.LayoutParams previewPlayLp = new LinearLayout.LayoutParams(-2, -2);
+        previewPlayLp.setMargins(0, dp(10), 0, 0);
+        stageContent.addView(previewPlayButton, previewPlayLp);
         stage.addView(stageContent, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(-1, dp(330));
         stageLp.setMargins(0, 0, 0, dp(14));
         page.addView(stage, stageLp);
 
@@ -151,7 +177,11 @@ public final class MainActivity extends Activity {
         startSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffd7c2ff));
         startSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(0xffd7c2ff));
         startSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar seekBar, int value, boolean user) { selectedStartMs = value * 1000L; updateClipText(); }
+            public void onProgressChanged(SeekBar seekBar, int value, boolean user) {
+                selectedStartMs = value * 1000L;
+                updateClipText();
+                if (user && !previewPlaying) loadPreviewFrame(selectedStartMs, (int)(selectedStartMs * 30L / 1000L));
+            }
             public void onStartTrackingTouch(SeekBar seekBar) {}
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
@@ -214,7 +244,11 @@ public final class MainActivity extends Activity {
         shareButton.setOnClickListener(v -> shareOutput());
         page.addView(shareButton, new LinearLayout.LayoutParams(-1, dp(48)));
 
-        setContentView(page);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.addView(page, new android.widget.ScrollView.LayoutParams(-1, -2));
+        setContentView(scroll);
         updateClipText();
     }
 
@@ -273,6 +307,7 @@ public final class MainActivity extends Activity {
             shareButton.setVisibility(View.GONE);
             lastOutput = null;
             updateClipText();
+            loadPreviewFrame(selectedStartMs, 0);
         } catch (Exception e) {
             selectedVideo = null;
             toast("Не удалось открыть видео: " + safe(e));
@@ -295,17 +330,49 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshPreview() {
-        worker.execute(() -> {
+        if (selectedVideo != null) loadPreviewFrame(selectedStartMs, (int)(selectedStartMs * 30L / 1000L));
+    }
+
+    private void togglePreview() {
+        if (selectedVideo == null) { toast("Сначала выберите видео"); return; }
+        previewPlaying = !previewPlaying;
+        if (previewPlaying) {
+            previewPlayOffsetMs = 0;
+            previewPlayStartedAt = System.currentTimeMillis();
+            previewPlayButton.setText("Ⅱ  Пауза");
+            previewTicker.run();
+        } else {
+            previewPlayButton.setText("▶  Предпросмотр");
+            previewHandler.removeCallbacks(previewTicker);
+            loadPreviewFrame(selectedStartMs, (int)(selectedStartMs * 30L / 1000L));
+        }
+    }
+
+    private void loadPreviewFrame(long timeMs, int frame) {
+        if (selectedVideo == null) return;
+        final int request = ++previewRequestId;
+        final Uri sourceUri = selectedVideo;
+        final int size = outputSize;
+        previewWorker.execute(() -> {
+            Bitmap source = null;
             try {
-                MediaMetadataRetriever r = new MediaMetadataRetriever();
-                r.setDataSource(this, selectedVideo);
-                Bitmap source = r.getFrameAtTime(selectedStartMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
-                r.release();
+                MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                retriever.setDataSource(this, sourceUri);
+                source = retriever.getFrameAtTime(Math.max(0, timeMs) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+                retriever.release();
                 if (source == null) return;
-                Bitmap result = CircleComposer.createPreview(this, source, outputSize, 0);
+                Bitmap result = CircleComposer.createPreview(this, source, size, frame);
                 source.recycle();
-                runOnUiThread(() -> preview.setImageBitmap(result));
-            } catch (Exception ignored) {}
+                runOnUiThread(() -> {
+                    if (request == previewRequestId && !isFinishing()) {
+                        preview.setImageBitmap(result);
+                        View placeholder = (View)((FrameLayout)preview.getParent()).getTag();
+                        if (placeholder != null) placeholder.setVisibility(View.GONE);
+                    } else result.recycle();
+                });
+            } catch (Exception ignored) {
+                if (source != null && !source.isRecycled()) source.recycle();
+            }
         });
     }
 
@@ -405,5 +472,10 @@ public final class MainActivity extends Activity {
     private String formatBytes(long bytes) { return String.format(Locale.US, "%.1f MB", bytes / 1048576.0); }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
 
-    @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        previewHandler.removeCallbacks(previewTicker);
+        worker.shutdownNow();
+        previewWorker.shutdownNow();
+        super.onDestroy();
+    }
 }

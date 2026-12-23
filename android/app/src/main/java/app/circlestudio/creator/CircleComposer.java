@@ -338,7 +338,8 @@ final class CircleComposer {
         canvas.drawBitmap(overlay.wordmark, null, new Rect(outputSize-markSize, outputSize-markSize, outputSize, outputSize), FILTER);
         int planeSize=Math.round(outputSize*.2f);
         overlay.plane.setBounds(0, outputSize-planeSize, planeSize, outputSize);
-        overlay.plane.setFrame((frame%LOGO_FRAMES)*2);
+        // The upstream Lottie composition starts at frame 20 (ip=20); setFrame is absolute.
+        overlay.plane.setFrame(20 + (frame%LOGO_FRAMES)*2);
         overlay.plane.draw(canvas);
         square.recycle(); low.recycle();
         return out;
