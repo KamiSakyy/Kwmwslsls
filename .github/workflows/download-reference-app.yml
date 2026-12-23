@@ -1,0 +1,45 @@
+name: Download user-provided reference app
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - '.github/workflows/download-reference-app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the direct reference URL
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 \
+            'https://profound-commitment-production-93d43680.up.railway.app/download/c5bb8171d577495fa4cc0c78d6c558a508708da5c939f02f' \
+            --output reference-download.bin
+          python3 - <<'PY'
+          import hashlib, pathlib, zipfile
+          p = pathlib.Path('reference-download.bin')
+          data = p.read_bytes()
+          print(f'Downloaded {len(data)} bytes; SHA-256 {hashlib.sha256(data).hexdigest()}')
+          print(f'First 16 bytes: {data[:16].hex()}')
+          if zipfile.is_zipfile(p):
+              with zipfile.ZipFile(p) as z:
+                  print('ZIP entries:')
+                  for entry in z.infolist():
+                      print(f'{entry.file_size}\t{entry.filename}')
+                  bad = z.testzip()
+                  if bad:
+                      raise SystemExit(f'Corrupt ZIP member: {bad}')
+          PY
+      - name: Upload downloaded reference for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: user-provided-reference-download
+          path: reference-download.bin
+          if-no-files-found: error
+          retention-days: 30
