@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   download:
@@ -43,6 +43,37 @@ jobs:
               safe = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
               print(f'::notice title=Reference download::{safe}')
           PY
+      - name: Import source files for static review
+        shell: bash
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, zipfile
+          source = pathlib.Path('reference-download.bin')
+          allowed = {'src/App.tsx', 'package.json', 'index.html'}
+          destination = pathlib.Path('reference-source')
+          with zipfile.ZipFile(source) as archive:
+              for info in archive.infolist():
+                  name = info.filename
+                  if name not in allowed:
+                      continue
+                  if pathlib.PurePosixPath(name).is_absolute() or '..' in pathlib.PurePosixPath(name).parts:
+                      raise SystemExit(f'Unsafe source path: {name}')
+                  target = destination / name
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(archive.read(info))
+          if not (destination / 'src/App.tsx').is_file():
+              raise SystemExit('Reference bundle does not contain src/App.tsx')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reference-source/src/App.tsx reference-source/package.json reference-source/index.html
+          git commit -m "Import user-provided app source for static feature review [skip ci]"
+          git fetch origin "$BRANCH_NAME"
+          git rebase "origin/$BRANCH_NAME"
+          git push origin "HEAD:$BRANCH_NAME"
       - name: Upload downloaded reference for inspection
         uses: actions/upload-artifact@v4
         with:
