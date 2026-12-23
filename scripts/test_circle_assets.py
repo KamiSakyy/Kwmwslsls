@@ -51,6 +51,15 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         self.assertIn("BooleanSupplier cancelled", composer)
         self.assertIn("cancelled.getAsBoolean()", composer)
 
+    def test_bot_send_uses_selected_original_uri_without_composer(self):
+        main = (ROOT / "android/app/src/main/java/app/circlestudio/creator/MainActivity.java").read_text()
+        send_method = main[main.index("private boolean postVideoNote"):main.index("private void writeMultipartField")]
+        self.assertIn("/sendVideoNote", send_method)
+        self.assertIn("openInputStream(originalUri)", send_method)
+        self.assertNotIn("CircleComposer", send_method)
+        manifest = (ROOT / "android/app/src/main/AndroidManifest.xml").read_text()
+        self.assertIn("android.permission.INTERNET", manifest)
+
     def test_renderer_uses_requested_video_circle_parameters(self):
         source = JAVA.read_text()
         for expected in (
