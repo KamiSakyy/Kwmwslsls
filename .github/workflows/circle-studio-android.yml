@@ -136,15 +136,16 @@ jobs:
               print(f'::{kind} title={title}::{text}')
           for name in ('device-check.txt',):
               p = pathlib.Path(name)
-              if p.exists(): note(name, p.read_text()[-12000:])
+              if p.exists(): note(name, '\n'.join(l[:150] for l in p.read_text().splitlines() if not l.startswith('ok '))[-3900:])
           log = pathlib.Path('logcat.txt')
           if log.exists():
               lines = [l for l in log.read_text(errors='replace').splitlines() if any(k in l for k in ('AndroidRuntime', 'CCodec', 'MediaCodec', 'ExportCheck'))]
               note('logcat', '\n'.join(lines[-40:]))
           clip = pathlib.Path('exported/round_portrait.mp4')
           if clip.exists():
-              subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', '2', '-i', str(clip), '-frames:v', '1', '-q:v', '5', 'f.jpg'], check=True)
-              note('synthetic frame', base64.b64encode(pathlib.Path('f.jpg').read_bytes()).decode())
+              subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', '2', '-i', str(clip), '-frames:v', '1', '-q:v', '9', 'f.jpg'], check=True)
+              data = base64.b64encode(pathlib.Path('f.jpg').read_bytes()).decode()
+              for i in range(0, min(len(data), 28000), 4000): note(f'synthetic frame {i // 4000}', data[i:i + 4000])
           PY
 
       - name: Prepare APK, SHA-256 and ZIP bundle

@@ -286,11 +286,13 @@ final class RoundVideoExporter {
         private final MP4Builder builder;
         private final List<RoundAudioTranscoder.Sample> audio;
         private final int audioTrack;
+        private final int size;
         private int videoTrack = -1;
         private int audioCursor;
         private ByteBuffer converted = ByteBuffer.allocateDirect(64 * 1024);
 
         Writer(File file, int size, RoundAudioTranscoder.Result audio) throws Exception {
+            this.size = size;
             Mp4Movie movie = new Mp4Movie();
             movie.setCacheFile(file);
             movie.setRotation(0);
@@ -305,6 +307,20 @@ final class RoundVideoExporter {
             if (videoTrack >= 0) return;
             ByteBuffer sps = format.getByteBuffer("csd-0");
             if (sps == null || format.getByteBuffer("csd-1") == null) throw new IOException("Кодек не вернул SPS/PPS");
+            if (size == ROUND_VIDEO_SIZE && (sps.get(5) & 0xff) == 66) {
+                // Telegram's reference declares Constrained Baseline, level 2.0 at 384x384. Encoders may
+                // signal a higher level for the same stream; only these SPS header bytes differ.
+                ByteBuffer patched = ByteBuffer.allocate(sps.limit());
+                ByteBuffer original = sps.duplicate();
+                original.position(0);
+                patched.put(original).flip();
+                patched.put(6, (byte) 0xc0);
+                patched.put(7, (byte) 20);
+                sps = patched;
+                format.setByteBuffer("csd-0", patched);
+                format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+                format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel2);
+            }
             // Track falls back to High when the encoder does not report its profile.
             if (!format.containsKey(MediaFormat.KEY_PROFILE)) {
                 int profile = sps.get(5) & 0xff;
