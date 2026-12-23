@@ -1,0 +1,7 @@
+<resources>
+    <color name="pocket_night">#0B0F1B</color>
+    <color name="pocket_surface">#13192A</color>
+    <color name="pocket_purple">#A78BFA</color>
+    <color name="pocket_mint">#5EEAD4</color>
+    <color name="pocket_text">#EDF2FF</color>
+</resources>
