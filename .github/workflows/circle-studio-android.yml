@@ -1,4 +1,5 @@
 name: Circle Studio Android APK
+# Rebuild APK whenever native preview or interaction behavior changes.
 
 on:
   push:
