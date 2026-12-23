@@ -1,6 +1,5 @@
 import json
 import pathlib
-import re
 import struct
 import unittest
 
@@ -39,21 +38,12 @@ class TelegramOverlayAssetTests(unittest.TestCase):
             "chatPreview",
             "Отменить создание",
             "requestDisallowInterceptTouchEvent(true)",
-            "private int outputSize = 320",
+            "private int outputSize = RoundVideoExporter.ROUND_VIDEO_SIZE",
         ):
             self.assertIn(expected, main)
-        self.assertIn("format.setInteger(MediaFormat.KEY_BIT_RATE, 531_426)", composer)
-        self.assertIn("COLOR_FormatSurface", composer)
-        self.assertIn("MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)", composer)
-        self.assertNotIn("MediaFormat.KEY_PROFILE", composer)
-        self.assertNotIn("MediaFormat.KEY_LEVEL", composer)
-        self.assertIn("encoder.signalEndOfInputStream()", composer)
-        self.assertIn("EGL_RECORDABLE_ANDROID", composer)
-        self.assertNotIn("waitUntilFrameTime", composer)  # Offline encoding keeps timestamps without artificial throttling.
         self.assertIn("clipFrames", main)
         self.assertIn("OUTPUT_FPS = 30", main)
         self.assertIn("BooleanSupplier cancelled", composer)
-        self.assertIn("cancelled.getAsBoolean()", composer)
 
     def test_local_conversion_and_optional_bot_upload_are_separate(self):
         main = (ROOT / "android/app/src/main/java/app/circlestudio/creator/MainActivity.java").read_text()
@@ -67,43 +57,24 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         self.assertIn("android.permission.INTERNET", manifest)
         self.assertIn("input.setSaveEnabled(false)", main)
 
-    def test_official_android_gl_renderer_port_is_in_export_path(self):
-        source = (ROOT / "android/app/src/main/java/app/circlestudio/creator/RoundVideoOverlayRenderer.java").read_text()
-        composer = JAVA.read_text()
+    def test_export_uses_telegram_recorder_parameters_and_container(self):
+        exporter = (JAVA.parent / "RoundVideoExporter.java").read_text()
         for expected in (
-            "BLUR_SIZE = 48",
-            "BACKGROUND_GAUSSIAN_KERNEL_RADIUS = 4",
-            "BACKGROUND_GAUSSIAN_SIGMA = 1.75f",
-            "TEMPORAL_TIME_CONSTANT_NS = 280_000_000.0",
-            "LOGO_FRAME_COUNT = 27",
-            "radius = center + 2f",
-            "texture2D(sTexture, vTextureCoord)",
+            "ROUND_VIDEO_SIZE = 384",
+            "ROUND_VIDEO_BITRATE = 1000 * 1024",
+            "ROUND_AUDIO_BITRATE = 64 * 1024",
+            "FRAME_RATE = 30",
+            "IFRAME_INTERVAL = 1",
+            "AUDIO_CHUNK_SAMPLES = 10",
+            "new MP4Builder().createMovie",
+            "new InstantCameraVideoEncoderOverlayHelper(size, size)",
         ):
-            self.assertIn(expected, source)
-        self.assertIn("RoundVideoOverlayRenderer(appContext", composer)
-        self.assertIn("telegramRenderer.render(textureId", composer)
-        self.assertIn("Telegram-Android` commit `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7", (ROOT / "THIRD_PARTY_NOTICES.md").read_text())
-
-    def test_renderer_uses_requested_video_circle_parameters(self):
-        source = (ROOT / "android/app/src/main/java/app/circlestudio/creator/RoundVideoOverlayRenderer.java").read_text()
-        for expected in (
-            "BLUR_SIZE = 48",
-            "BACKGROUND_GAUSSIAN_KERNEL_RADIUS = 4",
-            "BACKGROUND_GAUSSIAN_SIGMA = 1.75f",
-            "TEMPORAL_TIME_CONSTANT_NS = 280_000_000.0",
-            "texture2D(bTexture, vScreenTextureCoord).rgb * 0.25",
-            "float radius = center + 2f",
-            "Math.round(outputSize * 372f / 1536f)",
-            "Math.round(outputSize * 0.2f)",
-        ):
-            self.assertIn(expected, source)
+            self.assertIn(expected, exporter)
+        java = ROOT / "android/app/src/main/java"
+        self.assertNotIn("MediaMuxer", "".join(p.read_text() for p in java.rglob("*.java")))
+        for name in ("vert", "stage_0_frag", "stage_1_frag", "stage_2_frag", "stage_3_frag"):
+            self.assertTrue((ROOT / f"android/app/src/main/res/raw/round_blur_{name}.glsl").is_file())
 
 
 if __name__ == "__main__":
     unittest.main()
-
-# CI workflow changes are validated on every Circle Studio build.
-
-# The reference downloader workflow also gets exercised alongside asset tests.
-
-# Keep source import covered by this workflow.

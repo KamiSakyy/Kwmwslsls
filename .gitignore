@@ -30,3 +30,6 @@ android/keystore/
 gradle-build.log
 __pycache__/
 *.pyc
+android/app/src/androidTest/assets/*.mp4
+handoff/RoundVideoStudio.zip
+handoff/INSTALL.txt

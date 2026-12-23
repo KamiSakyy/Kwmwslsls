@@ -7,16 +7,17 @@ This app uses the following overlay assets from the official Android source repo
 - `android/app/src/main/assets/plane_logo_plain.json`
 - `android/app/src/main/assets/round_blur_overlay_text.png`
 
-The export path includes a Java port of Telegram Android's `RoundVideoOverlayRenderer.java` in `android/app/src/main/java/app/circlestudio/creator/RoundVideoOverlayRenderer.java`; its GLES shader pipeline retains the upstream blur, temporal smoothing, mask and watermark geometry. Telegram's RLottie resource loading is adapted to the bundled Lottie Android library and Android asset files. `CircleComposer` feeds square source frames into the port through EGL and an external texture. The AVC encoder uses MediaCodec surface input and follows the upstream encoder-format shape (AVC, selected bitrate/FPS, one-second keyframe interval); `MediaMuxer` and the hardware codec remain platform-specific.
+Code ported from [DrKLO/Telegram](https://github.com/DrKLO/Telegram):
 
-Source (pinned revision): [`TelegramMessenger/Telegram-Android` commit `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7`](https://github.com/TelegramMessenger/Telegram-Android/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7).
+- `org/telegram/ui/Components/InstantCameraVideoEncoderOverlayHelper.java`, `res/raw/round_blur_*.glsl`, and the encoder settings, drawing code and sampling shader of `InstantCameraView.java` (in `RoundVideoExporter.java`): commit `21f7d109da6ab3506c9e9577f98c6a38771ab335` (13.2.2). This recorder wrote the reference video described in `reference-metadata/`.
+- `org/telegram/messenger/video/{MP4Builder,Mp4Movie,Track,Sample}.java`, and the decode/encode loop and NAL conversion of `RoundVideoTranscoder.java` and `RoundVideoMp4Writer.java`: commit `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7` (13.4.6).
 
-Upstream sources: [`RoundVideoOverlayRenderer.java`](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoOverlayRenderer.java) and [`RoundVideoCodecRecorder.java`](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/utils/recorder/round/RoundVideoCodecRecorder.java).
+Local changes are listed at the top of each file. Telegram records from the camera; this app decodes a selected file, and applies a box filter first when the source is more than twice the output size.
 
 The Telegram Android project is licensed under GNU GPL version 2. This application and the included derived overlay assets/code are distributed under GPL-2.0; see `LICENSE`.
 
-Animation playback uses Airbnb Lottie Android, licensed under Apache-2.0: https://github.com/airbnb/lottie-android.
+MP4 boxes are written with isoparser 1.0.6 (Apache-2.0), the version Telegram uses: https://github.com/sannies/mp4parser.
 
-The official iOS implementation was also reviewed for comparison (Telegram-iOS revision `4334a025cfdfcbf10ed5d98d5f07914797e7c19f`, files `RoundVideoFrameProcessor.swift`, `RoundVideoDecoration.swift`, and `CameraRoundVideoFilter.swift`). It is a Metal/CoreVideo pipeline with platform-specific processing; it is not compiled into this Android app. Its blur/output choices differ from Android's renderer, so this app follows the Android renderer reference rather than claiming cross-platform pixel identity.
+Animation playback uses Airbnb Lottie Android, licensed under Apache-2.0: https://github.com/airbnb/lottie-android.
 
 This is an unofficial, independent utility. It is not affiliated with or endorsed by Telegram. The Telegram name and logo in the rendered video are retained only as part of the requested Telegram-compatible format.

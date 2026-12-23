@@ -6,21 +6,26 @@ on:
     branches: ['**']
     paths:
       - 'android/**'
-      - 'scripts/test_circle_assets.py'
+      - 'scripts/**'
       - '.github/workflows/circle-studio-android.yml'
-      - '.github/workflows/pypocket-android.yml'
+      - 'reference-metadata/**'
       - 'THIRD_PARTY_NOTICES.md'
   pull_request:
     paths:
       - 'android/**'
-      - 'scripts/test_circle_assets.py'
+      - 'scripts/**'
       - '.github/workflows/circle-studio-android.yml'
-      - '.github/workflows/pypocket-android.yml'
+      - 'reference-metadata/**'
       - 'THIRD_PARTY_NOTICES.md'
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
+
+concurrency:
+  group: circle-studio-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   JAVA_VERSION: '17'
@@ -33,6 +38,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Remove the private reference video artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/${{ github.repository }}/actions/artifacts?name=reference-probe" -q '.artifacts[].id'); do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
+          done
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -52,12 +65,22 @@ jobs:
       - name: Verify Telegram overlay assets and rendering parameters
         run: python3 scripts/test_circle_assets.py
 
+      - name: Generate test clips
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          D=android/app/src/androidTest/assets; mkdir -p $D
+          ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=44100 \
+            -t 8 -ac 2 -c:v libx264 -g 60 -pix_fmt yuv420p -c:a aac flat.mp4
+          ffmpeg -v error -display_rotation 90 -i flat.mp4 -c copy $D/portrait.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 4 -c:v libx265 -x265-params log-level=error \
+            -tag:v hvc1 -pix_fmt yuv420p $D/landscape60.mp4
+
       - name: Build minified, signed Android APK
         working-directory: android
         shell: bash
         run: |
           set +e
-          ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease > ../circle-gradle.log 2>&1
+          ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease :app:assembleReleaseAndroidTest > ../circle-gradle.log 2>&1
           result=$?
           cat ../circle-gradle.log
           if (( result != 0 )); then
@@ -86,6 +109,43 @@ jobs:
           fi
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK_PATH" | grep -F "launchable-activity: name='app.circlestudio.creator.MainActivity'"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Export on an emulator and compare with the Telegram reference video
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/device_check.sh
+
+      - name: Report device check
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64, pathlib, subprocess
+          def note(title, text, kind='notice'):
+              text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::{kind} title={title}::{text}')
+          for name in ('device-check.txt',):
+              p = pathlib.Path(name)
+              if p.exists(): note(name, p.read_text()[-12000:])
+          log = pathlib.Path('logcat.txt')
+          if log.exists():
+              lines = [l for l in log.read_text(errors='replace').splitlines() if any(k in l for k in ('AndroidRuntime', 'CCodec', 'MediaCodec', 'ExportCheck'))]
+              note('logcat', '\n'.join(lines[-40:]))
+          clip = pathlib.Path('exported/round_portrait.mp4')
+          if clip.exists():
+              subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', '2', '-i', str(clip), '-frames:v', '1', '-q:v', '5', 'f.jpg'], check=True)
+              note('synthetic frame', base64.b64encode(pathlib.Path('f.jpg').read_bytes()).decode())
+          PY
 
       - name: Prepare APK, SHA-256 and ZIP bundle
         env:
@@ -145,11 +205,17 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           tag="circle-studio-build-${RUN_NUMBER}"
+          if [[ -z "$(git status --porcelain handoff)" ]]; then exit 0; fi
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add -f handoff/RoundVideoStudio.apk handoff/RoundVideoStudio.apk.sha256
+          git commit -m "Publish verified RoundVideoStudio.apk (build ${RUN_NUMBER}) [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
           cp handoff/RoundVideoStudio.apk RoundVideoStudio.apk
           cp handoff/RoundVideoStudio.apk.sha256 RoundVideoStudio.apk.sha256
           cp handoff/RoundVideoStudio.zip RoundVideoStudio.zip
           gh release create "$tag" RoundVideoStudio.apk RoundVideoStudio.apk.sha256 RoundVideoStudio.zip \
             --repo "$GH_REPO" \
             --title "Кружок Android · build ${RUN_NUMBER}" \
-            --notes "Native Telegram video-circle converter with optional Bot API sendVideoNote. Conversion is local; network is used only on explicit send. Signed APK, SHA-256 digest and source ZIP included. APK and ZIP are limited to 10,000,000 bytes."
+            --notes "Verified on an emulator against the Telegram reference: 384x384, Constrained Baseline L2, AAC-LC 48 kHz mono, Telegram MP4Builder container. Native Telegram video-circle converter with optional Bot API sendVideoNote. Conversion is local; network is used only on explicit send. Signed APK, SHA-256 digest and source ZIP included. APK and ZIP are limited to 10,000,000 bytes."
           echo "Direct ZIP: https://github.com/${GH_REPO}/releases/download/${tag}/RoundVideoStudio.zip" >> "$GITHUB_STEP_SUMMARY"
