@@ -37,6 +37,7 @@ import java.util.concurrent.Executors;
 /** A native, offline video-to-round-message creator. */
 public final class MainActivity extends Activity {
     private static final int PICK_VIDEO = 7102;
+    private static final int RECORD_VIDEO = 7103;
     private static final int MAX_CLIP_SECONDS = 60;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService previewWorker = Executors.newSingleThreadExecutor();
@@ -45,7 +46,8 @@ public final class MainActivity extends Activity {
     private boolean previewPlaying;
     private long previewPlayStartedAt;
     private long previewPlayOffsetMs;
-    private TextView previewPlayButton;
+    private TextView previewPlayButton, mirrorButton, watermarkButton, chatButton;
+    private SeekBar zoomSeek, panXSeek, panYSeek;
     private final Runnable previewTicker = new Runnable() {
         @Override public void run() {
             if (!previewPlaying || selectedVideo == null) return;
@@ -61,11 +63,19 @@ public final class MainActivity extends Activity {
     private int clipSeconds = 10;
     private int outputSize = 480;
     private boolean includeAudio = true;
+    private boolean mirror = false;
+    private boolean watermark = true;
+    private boolean chatPreview = false;
+    private float cropZoom = 1f, cropPanX = 0f, cropPanY = 0f;
+    private float lastTouchX, lastTouchY, lastPinchDistance;
     private ImageView preview;
+    private FrameLayout previewContainer;
     private TextView fileLabel, clipLabel, progressLabel, size360, size480, audioButton, createButton, shareButton;
     private SeekBar startSeek, durationSeek;
     private ProgressBar progress;
     private File lastOutput;
+    private volatile boolean creating;
+    private volatile boolean cancelRequested;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -108,17 +118,47 @@ public final class MainActivity extends Activity {
         stageContent.setPadding(dp(18), dp(20), dp(18), dp(18));
 
         FrameLayout circleWrap = new FrameLayout(this);
+        previewContainer = circleWrap;
         circleWrap.setBackground(roundRect(0xff25262d, 180, 0xff474851));
         if (Build.VERSION.SDK_INT >= 21) {
             circleWrap.setOutlineProvider(new ViewOutlineProvider() {
                 @Override public void getOutline(View view, Outline outline) {
-                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                    if (chatPreview) outline.setRect(0, 0, view.getWidth(), view.getHeight());
+                    else outline.setOval(0, 0, view.getWidth(), view.getHeight());
                 }
             });
             circleWrap.setClipToOutline(true);
         }
         preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        preview.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    lastTouchX = event.getX(); lastTouchY = event.getY();
+                    return true;
+                case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                    if (event.getPointerCount() >= 2) lastPinchDistance = pointerDistance(event);
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    if (event.getPointerCount() >= 2) {
+                        float distance = pointerDistance(event);
+                        if (lastPinchDistance > 0) cropZoom = Math.max(1f, Math.min(4f, cropZoom * distance / lastPinchDistance));
+                        lastPinchDistance = distance;
+                    } else {
+                        float dx = event.getX() - lastTouchX, dy = event.getY() - lastTouchY;
+                        cropPanX = Math.max(-1f, Math.min(1f, cropPanX - dx * 2f / Math.max(1, view.getWidth())));
+                        cropPanY = Math.max(-1f, Math.min(1f, cropPanY - dy * 2f / Math.max(1, view.getHeight())));
+                        lastTouchX = event.getX(); lastTouchY = event.getY();
+                    }
+                    refreshPreview();
+                    return true;
+                case android.view.MotionEvent.ACTION_POINTER_UP:
+                    lastPinchDistance = 0; return true;
+                case android.view.MotionEvent.ACTION_UP:
+                    lastPinchDistance = 0; refreshPreview(); return true;
+            }
+            return true;
+        });
         circleWrap.addView(preview, new FrameLayout.LayoutParams(-1, -1));
         TextView empty = text("▶", 34, 0xffe6defa, true);
         empty.setGravity(Gravity.CENTER);
@@ -154,6 +194,11 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(-1, dp(50));
         pickLp.setMargins(0, dp(10), 0, dp(12));
         page.addView(pick, pickLp);
+        Button record = button("Снять кружок на камеру", false);
+        record.setOnClickListener(v -> recordCameraVideo());
+        LinearLayout.LayoutParams recordLp = new LinearLayout.LayoutParams(-1, dp(48));
+        recordLp.setMargins(0, 0, 0, dp(12));
+        page.addView(record, recordLp);
 
         LinearLayout sizeRow = new LinearLayout(this);
         sizeRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -167,6 +212,39 @@ public final class MainActivity extends Activity {
         sizeRow.addView(size360);
         sizeRow.addView(size480);
         page.addView(sizeRow);
+
+        TextView cropTitle = text("Кадрирование · масштаб 1×", 12, 0xffc5c3cd, true);
+        LinearLayout.LayoutParams cropTitleLp = new LinearLayout.LayoutParams(-1, -2);
+        cropTitleLp.setMargins(0, dp(10), 0, 0);
+        page.addView(cropTitle, cropTitleLp);
+        zoomSeek = new SeekBar(this);
+        zoomSeek.setMax(300);
+        zoomSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffd7c2ff));
+        zoomSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(0xffd7c2ff));
+        zoomSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int v, boolean user) { cropZoom = 1f + v / 100f; cropTitle.setText(String.format(Locale.US, "Кадрирование · масштаб %.2f×", cropZoom)); if (user) refreshPreview(); }
+            public void onStartTrackingTouch(SeekBar s) {}
+            public void onStopTrackingTouch(SeekBar s) {}
+        });
+        page.addView(zoomSeek);
+
+        LinearLayout optionRow = new LinearLayout(this);
+        optionRow.setGravity(Gravity.CENTER_VERTICAL);
+        mirrorButton = optionChip("Зеркало: выкл.");
+        watermarkButton = optionChip("Самолёт: вкл.");
+        chatButton = optionChip("Вид: круг");
+        optionRow.addView(mirrorButton, new LinearLayout.LayoutParams(0, dp(42), 1));
+        optionRow.addView(watermarkButton, new LinearLayout.LayoutParams(0, dp(42), 1));
+        optionRow.addView(chatButton, new LinearLayout.LayoutParams(0, dp(42), 1));
+        page.addView(optionRow);
+        mirrorButton.setOnClickListener(v -> { mirror = !mirror; mirrorButton.setText(mirror ? "Зеркало: вкл." : "Зеркало: выкл."); refreshPreview(); });
+        watermarkButton.setOnClickListener(v -> { watermark = !watermark; watermarkButton.setText(watermark ? "Самолёт: вкл." : "Самолёт: выкл."); refreshPreview(); });
+        chatButton.setOnClickListener(v -> { chatPreview = !chatPreview; chatButton.setText(chatPreview ? "Вид: файл" : "Вид: круг"); previewContainer.invalidateOutline(); });
+        TextView resetCrop = text("Сбросить кадрирование", 12, 0xffd7c2ff, true);
+        resetCrop.setGravity(Gravity.CENTER);
+        resetCrop.setPadding(0, dp(6), 0, dp(6));
+        resetCrop.setOnClickListener(v -> { cropZoom=1f; cropPanX=0f; cropPanY=0f; zoomSeek.setProgress(0); refreshPreview(); });
+        page.addView(resetCrop);
 
         clipLabel = text("Фрагмент: 10 секунд · начало 0:00", 12, 0xffaaaab4, false);
         LinearLayout.LayoutParams clipLabelLp = new LinearLayout.LayoutParams(-1, -2);
@@ -233,7 +311,7 @@ public final class MainActivity extends Activity {
         createButton = text("Создать кружок", 15, 0xff24163f, true);
         createButton.setGravity(Gravity.CENTER);
         createButton.setBackground(roundRect(0xffd7c2ff, 14, 0xffd7c2ff));
-        createButton.setOnClickListener(v -> createVideo());
+        createButton.setOnClickListener(v -> { if (creating) cancelRequested = true; else createVideo(); });
         LinearLayout.LayoutParams createLp = new LinearLayout.LayoutParams(-1, dp(52));
         createLp.setMargins(0, dp(5), 0, dp(8));
         page.addView(createButton, createLp);
@@ -250,6 +328,14 @@ public final class MainActivity extends Activity {
         scroll.addView(page, new android.widget.ScrollView.LayoutParams(-1, -2));
         setContentView(scroll);
         updateClipText();
+    }
+
+    private void recordCameraVideo() {
+        Intent intent = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
+        intent.putExtra(MediaStore.EXTRA_DURATION_LIMIT, MAX_CLIP_SECONDS);
+        intent.putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1);
+        try { startActivityForResult(intent, RECORD_VIDEO); }
+        catch (Exception e) { toast("На устройстве нет приложения камеры для записи видео"); }
     }
 
     private void pickVideo() {
@@ -272,7 +358,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_VIDEO || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if ((requestCode != PICK_VIDEO && requestCode != RECORD_VIDEO) || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         selectedVideo = data.getData();
         try {
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
@@ -361,7 +447,7 @@ public final class MainActivity extends Activity {
                 source = retriever.getFrameAtTime(Math.max(0, timeMs) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
                 retriever.release();
                 if (source == null) return;
-                Bitmap result = CircleComposer.createPreview(this, source, size, frame);
+                Bitmap result = CircleComposer.createPreview(this, source, size, frame, cropZoom, cropPanX, cropPanY, mirror, watermark);
                 source.recycle();
                 runOnUiThread(() -> {
                     if (request == previewRequestId && !isFinishing()) {
@@ -378,8 +464,10 @@ public final class MainActivity extends Activity {
 
     private void createVideo() {
         if (selectedVideo == null) { pickVideo(); return; }
-        createButton.setEnabled(false);
-        createButton.setAlpha(.7f);
+        creating = true;
+        cancelRequested = false;
+        createButton.setText("Отменить создание");
+        createButton.setAlpha(.8f);
         progress.setVisibility(View.VISIBLE);
         progress.setProgress(0);
         progressLabel.setText("Подготавливаем кадры…");
@@ -388,13 +476,15 @@ public final class MainActivity extends Activity {
             try {
                 File output = new File(new File(getCacheDir(), "roundouts"), "round_" + System.currentTimeMillis() + ".mp4");
                 CircleComposer.compose(this, selectedVideo, output, outputSize, selectedStartMs, clipSeconds * 1000L, includeAudio,
+                    cropZoom, cropPanX, cropPanY, mirror, watermark, () -> cancelRequested,
                     (value, message) -> runOnUiThread(() -> {
                         progress.setProgress(value);
                         progressLabel.setText(message);
                     }));
                 lastOutput = output;
                 runOnUiThread(() -> {
-                    createButton.setEnabled(true);
+                    creating = false;
+                    createButton.setText("Создать кружок");
                     createButton.setAlpha(1f);
                     progress.setProgress(100);
                     progressLabel.setText("Готово · " + formatBytes(output.length()) + " · MP4");
@@ -403,10 +493,15 @@ public final class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    createButton.setEnabled(true);
+                    creating = false;
+                    createButton.setText("Создать кружок");
                     createButton.setAlpha(1f);
-                    progressLabel.setText("Не удалось обработать видео");
-                    toast("Ошибка создания: " + safe(e));
+                    if (e instanceof java.util.concurrent.CancellationException) {
+                        progressLabel.setText("Создание отменено");
+                    } else {
+                        progressLabel.setText("Не удалось обработать видео");
+                        toast("Ошибка создания: " + safe(e));
+                    }
                 });
             }
         });
@@ -433,6 +528,19 @@ public final class MainActivity extends Activity {
 
     private void updateClipText() {
         clipLabel.setText("Фрагмент: " + clipSeconds + " секунд · начало " + formatTime(selectedStartMs));
+    }
+
+    private TextView optionChip(String label) {
+        TextView v = text(label, 11, 0xfff1eff6, true);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(dp(3), 0, dp(3), 0);
+        v.setBackground(roundRect(0xff292a31, 10, 0xff45464f));
+        return v;
+    }
+
+    private float pointerDistance(android.view.MotionEvent event) {
+        float dx = event.getX(0) - event.getX(1), dy = event.getY(0) - event.getY(1);
+        return (float)Math.hypot(dx, dy);
     }
 
     private Button button(String title, boolean primary) {

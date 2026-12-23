@@ -26,6 +26,23 @@ class TelegramOverlayAssetTests(unittest.TestCase):
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(struct.unpack(">II", png[16:24]), (248, 248))
 
+    def test_native_editor_covers_reference_interaction_features(self):
+        main = (ROOT / "android/app/src/main/java/app/circlestudio/creator/MainActivity.java").read_text()
+        composer = JAVA.read_text()
+        for expected in (
+            "MediaStore.ACTION_VIDEO_CAPTURE",
+            "cropZoom",
+            "cropPanX",
+            "cropPanY",
+            "mirror",
+            "watermark",
+            "chatPreview",
+            "Отменить создание",
+        ):
+            self.assertIn(expected, main)
+        self.assertIn("BooleanSupplier cancelled", composer)
+        self.assertIn("cancelled.getAsBoolean()", composer)
+
     def test_renderer_uses_requested_video_circle_parameters(self):
         source = JAVA.read_text()
         for expected in (

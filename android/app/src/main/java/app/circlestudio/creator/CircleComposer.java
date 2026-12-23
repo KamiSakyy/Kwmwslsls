@@ -36,6 +36,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** Small, SDK-only video pipeline with Telegram's published circle-overlay assets/specs. */
 final class CircleComposer {
@@ -51,13 +52,24 @@ final class CircleComposer {
     private CircleComposer() {}
 
     static Bitmap createPreview(Context context, Bitmap source, int size, int frame) throws Exception {
+        return createPreview(context, source, size, frame, 1f, 0f, 0f, false, true);
+    }
+
+    static Bitmap createPreview(Context context, Bitmap source, int size, int frame,
+                                float zoom, float panX, float panY, boolean mirror, boolean watermark) throws Exception {
         Overlay overlay = Overlay.load(context, size);
-        try { return renderFrame(source, size, frame, overlay); }
+        try { return renderFrame(source, size, frame, overlay, zoom, panX, panY, mirror, watermark); }
         finally { overlay.recycle(); }
     }
 
     static void compose(Context context, Uri input, File output, int size, long startMs,
                         long durationMs, boolean keepAudio, Progress progress) throws Exception {
+        compose(context, input, output, size, startMs, durationMs, keepAudio, 1f, 0f, 0f, false, true, () -> false, progress);
+    }
+
+    static void compose(Context context, Uri input, File output, int size, long startMs,
+                        long durationMs, boolean keepAudio, float zoom, float panX, float panY,
+                        boolean mirror, boolean watermark, BooleanSupplier cancelled, Progress progress) throws Exception {
         long startUs = Math.max(0, startMs) * 1000L;
         long endUs = startUs + Math.max(1000, durationMs) * 1000L;
         int frameCount = Math.max(1, (int) Math.ceil(durationMs * FPS / 1000.0));
@@ -90,11 +102,12 @@ final class CircleComposer {
             long lastOutputPts = -1;
             int encodedFrames = 0;
             for (int frame = 0; frame < frameCount; frame++) {
+                if (cancelled.getAsBoolean()) throw new java.util.concurrent.CancellationException("Создание отменено");
                 long ptsUs = frame * 1_000_000L / FPS;
                 long sourceUs = Math.min(endUs - 1, startUs + ptsUs);
                 Bitmap source = retriever.getFrameAtTime(sourceUs, MediaMetadataRetriever.OPTION_CLOSEST);
                 if (source == null) throw new IllegalStateException("В выбранном фрагменте не удалось прочитать кадр");
-                Bitmap composed = renderFrame(source, size, frame, overlay);
+                Bitmap composed = renderFrame(source, size, frame, overlay, zoom, panX, panY, mirror, watermark);
                 source.recycle();
                 int inputIndex = waitForInput(encoder);
                 if (inputIndex < 0) { composed.recycle(); throw new IllegalStateException("Видеокодек не принял кадр"); }
@@ -315,12 +328,13 @@ final class CircleComposer {
     }
     private static int clamp(int value) { return Math.max(0, Math.min(255, value)); }
 
-    private static Bitmap renderFrame(Bitmap source, int outputSize, int frame, Overlay overlay) {
+    private static Bitmap renderFrame(Bitmap source, int outputSize, int frame, Overlay overlay,
+                                       float zoom, float panX, float panY, boolean mirror, boolean watermark) {
         Bitmap square = Bitmap.createBitmap(outputSize, outputSize, Bitmap.Config.ARGB_8888);
         Canvas squareCanvas = new Canvas(square);
-        drawCenterCrop(squareCanvas, source, outputSize, outputSize, FILTER);
+        drawCenterCrop(squareCanvas, source, outputSize, outputSize, FILTER, zoom, panX, panY, mirror);
         Bitmap low = Bitmap.createBitmap(BLUR_SIDE, BLUR_SIDE, Bitmap.Config.ARGB_8888);
-        drawCenterCrop(new Canvas(low), source, BLUR_SIDE, BLUR_SIDE, FILTER);
+        drawCenterCrop(new Canvas(low), source, BLUR_SIDE, BLUR_SIDE, FILTER, zoom, panX, panY, mirror);
         gaussianBlur(low);
         overlay.temporalSmooth(low, frame);
         Bitmap out = Bitmap.createBitmap(outputSize, outputSize, Bitmap.Config.ARGB_8888);
@@ -334,22 +348,38 @@ final class CircleComposer {
         Paint sharpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         sharpPaint.setShader(sharpShader);
         canvas.drawCircle(center, center, radius, sharpPaint);
-        int markSize=Math.round(outputSize*372f/1536f);
-        canvas.drawBitmap(overlay.wordmark, null, new Rect(outputSize-markSize, outputSize-markSize, outputSize, outputSize), FILTER);
-        int planeSize=Math.round(outputSize*.2f);
-        overlay.plane.setBounds(0, outputSize-planeSize, planeSize, outputSize);
-        // The upstream Lottie composition starts at frame 20 (ip=20); setFrame is absolute.
-        overlay.plane.setFrame(20 + (frame%LOGO_FRAMES)*2);
-        overlay.plane.draw(canvas);
+        if (watermark) {
+            int markSize=Math.round(outputSize*372f/1536f);
+            canvas.drawBitmap(overlay.wordmark, null, new Rect(outputSize-markSize, outputSize-markSize, outputSize, outputSize), FILTER);
+            int planeSize=Math.round(outputSize*.2f);
+            overlay.plane.setBounds(0, outputSize-planeSize, planeSize, outputSize);
+            // The upstream Lottie composition starts at frame 20 (ip=20); setFrame is absolute.
+            overlay.plane.setFrame(20 + (frame%LOGO_FRAMES)*2);
+            overlay.plane.draw(canvas);
+        }
         square.recycle(); low.recycle();
         return out;
     }
 
     private static void drawCenterCrop(Canvas canvas, Bitmap bitmap, int width, int height, Paint paint) {
-        float scale=Math.max(width/(float)bitmap.getWidth(),height/(float)bitmap.getHeight());
+        drawCenterCrop(canvas, bitmap, width, height, paint, 1f, 0f, 0f, false);
+    }
+
+    private static void drawCenterCrop(Canvas canvas, Bitmap bitmap, int width, int height, Paint paint,
+                                       float zoom, float panX, float panY, boolean mirror) {
+        float base = Math.max(width/(float)bitmap.getWidth(),height/(float)bitmap.getHeight());
+        float scale = base * Math.max(1f, Math.min(4f, zoom));
         float w=bitmap.getWidth()*scale,h=bitmap.getHeight()*scale;
-        RectF dst=new RectF((width-w)*.5f,(height-h)*.5f,(width+w)*.5f,(height+h)*.5f);
-        canvas.drawBitmap(bitmap,null,dst,paint);
+        float slackX=Math.max(0f,w-width), slackY=Math.max(0f,h-height);
+        float cx=width*.5f - Math.max(-1f,Math.min(1f,panX))*slackX*.5f;
+        float cy=height*.5f - Math.max(-1f,Math.min(1f,panY))*slackY*.5f;
+        RectF dst=new RectF(cx-w*.5f,cy-h*.5f,cx+w*.5f,cy+h*.5f);
+        if (mirror) {
+            canvas.save();
+            canvas.scale(-1f, 1f, width*.5f, height*.5f);
+            canvas.drawBitmap(bitmap,null,dst,paint);
+            canvas.restore();
+        } else canvas.drawBitmap(bitmap,null,dst,paint);
     }
 
     /** Separable radius-4 Gaussian blur (sigma 1.75), matching Telegram's 48px background pass. */
