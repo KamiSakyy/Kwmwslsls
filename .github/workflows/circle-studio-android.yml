@@ -6,12 +6,14 @@ on:
     paths:
       - 'android/**'
       - 'scripts/test_circle_assets.py'
+      - '.github/workflows/circle-studio-android.yml'
       - '.github/workflows/pypocket-android.yml'
       - 'THIRD_PARTY_NOTICES.md'
   pull_request:
     paths:
       - 'android/**'
       - 'scripts/test_circle_assets.py'
+      - '.github/workflows/circle-studio-android.yml'
       - '.github/workflows/pypocket-android.yml'
       - 'THIRD_PARTY_NOTICES.md'
   workflow_dispatch:
