@@ -174,7 +174,27 @@ final class CircleComposer {
             }
         }
         if (!output.exists() || output.length() < 256) throw new IllegalStateException("MP4 не был создан");
+        enforceTelegramIsomFtyp(output);
         if (progress != null) progress.update(100, "Готово · звук " + (audio.isEmpty() ? "не добавлен" : "сохранён"));
+    }
+
+    /** Pins the MP4 brand box to the exact Telegram sample signature after MediaMuxer finalizes it. */
+    private static void enforceTelegramIsomFtyp(File file) throws Exception {
+        byte[] brands = new byte[]{'i','s','o','m','i','s','o','2','a','v','c','1','m','p','4','1'};
+        try (java.io.RandomAccessFile mp4 = new java.io.RandomAccessFile(file, "rw")) {
+            if (mp4.length() < 32) throw new IllegalStateException("MP4 is too short for an ftyp box");
+            mp4.seek(0);
+            int boxSize = mp4.readInt();
+            int boxType = mp4.readInt();
+            if (boxType != 0x66747970 || boxSize != 32) {
+                throw new IllegalStateException("Android muxer ftyp layout is not the required 32-byte Telegram isom box (size=" + boxSize + ")");
+            }
+            mp4.seek(8);
+            mp4.write(new byte[]{'i','s','o','m'});
+            mp4.writeInt(512);
+            mp4.write(brands);
+            mp4.getFD().sync();
+        }
     }
 
     private static final class DrainState {
