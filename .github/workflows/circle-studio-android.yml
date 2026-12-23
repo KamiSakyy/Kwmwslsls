@@ -65,7 +65,7 @@ jobs:
             while IFS= read -r line; do
               safe="${line//'%'/'%25'}"
               safe="${safe//$'\\r'/'%0D'}"
-              safe="${safe//$'\\n'/'%0A'}"
+              safe="${safe//$'\n'/'%0A'}"
               echo "::error title=Gradle compilation diagnostic::$safe"
             done < ../circle-gradle-errors.txt
           fi
@@ -100,9 +100,9 @@ jobs:
           apk.write_bytes(source.read_bytes())
           digest = hashlib.sha256(apk.read_bytes()).hexdigest()
           checksum = pathlib.Path(str(apk) + '.sha256')
-          checksum.write_text(f'{digest}  {name}\\n')
+          checksum.write_text(f'{digest}  {name}\n')
           install = pathlib.Path('handoff/INSTALL.txt')
-          install.write_text('КРУЖОК — Android-приложение для создания круговых видеосообщений.\\nУстановите RoundVideoStudio.apk на Android 7.0 или новее. Выберите видео через системный picker, настройте отрезок и отправьте MP4 через кнопку «Поделиться». APK подписан debug-ключом CI для ручной установки.\\n')
+          install.write_text('КРУЖОК — Android-приложение для создания круговых видеосообщений.\nУстановите RoundVideoStudio.apk на Android 7.0 или новее. Выберите видео через системный picker, настройте отрезок и отправьте MP4 через кнопку «Поделиться». APK подписан debug-ключом CI для ручной установки.\n')
           bundle = pathlib.Path('handoff/RoundVideoStudio.zip')
           with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
               for path in (apk, checksum, install):
