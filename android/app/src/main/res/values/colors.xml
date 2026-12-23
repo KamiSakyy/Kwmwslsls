@@ -1,7 +1,18 @@
 <resources>
-    <color name="pocket_night">#0B0F1B</color>
-    <color name="pocket_surface">#13192A</color>
-    <color name="pocket_purple">#A78BFA</color>
-    <color name="pocket_mint">#5EEAD4</color>
-    <color name="pocket_text">#EDF2FF</color>
+    <!-- PyPocket's Material 3 dark tonal palette -->
+    <color name="pocket_night">#111318</color>
+    <color name="pocket_surface">#191B20</color>
+    <color name="pocket_surface_container">#20232A</color>
+    <color name="pocket_surface_high">#292C33</color>
+    <color name="pocket_primary">#D0BCFF</color>
+    <color name="pocket_on_primary">#381E72</color>
+    <color name="pocket_primary_container">#4F378B</color>
+    <color name="pocket_on_primary_container">#EADDFF</color>
+    <color name="pocket_secondary">#CCC2DC</color>
+    <color name="pocket_tertiary">#EFB8C8</color>
+    <color name="pocket_mint">#A8DCCF</color>
+    <color name="pocket_text">#E4E1E9</color>
+    <color name="pocket_muted">#C4C6D0</color>
+    <color name="pocket_outline">#8F9099</color>
+    <color name="pocket_error">#F2B8B5</color>
 </resources>

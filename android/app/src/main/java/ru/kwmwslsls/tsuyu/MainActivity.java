@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,6 +26,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
@@ -35,6 +37,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
 
@@ -56,15 +62,15 @@ import java.util.concurrent.Executors;
 
 /** Native, offline-first Python workbench. */
 public class MainActivity extends Activity {
-    private static final int BG = Color.rgb(11, 15, 27);
-    private static final int SURFACE = Color.rgb(19, 25, 42);
-    private static final int SURFACE_2 = Color.rgb(26, 34, 55);
-    private static final int BORDER = Color.rgb(43, 54, 79);
-    private static final int TEXT = Color.rgb(237, 242, 255);
-    private static final int MUTED = Color.rgb(139, 153, 181);
-    private static final int PURPLE = Color.rgb(167, 139, 250);
-    private static final int MINT = Color.rgb(94, 234, 212);
-    private static final int RED = Color.rgb(251, 113, 133);
+    private static final int BG = Color.rgb(17, 19, 24);
+    private static final int SURFACE = Color.rgb(25, 27, 32);
+    private static final int SURFACE_2 = Color.rgb(32, 35, 42);
+    private static final int BORDER = Color.rgb(70, 72, 80);
+    private static final int TEXT = Color.rgb(228, 225, 233);
+    private static final int MUTED = Color.rgb(196, 198, 208);
+    private static final int PURPLE = Color.rgb(208, 188, 255);
+    private static final int MINT = Color.rgb(168, 220, 207);
+    private static final int RED = Color.rgb(242, 184, 181);
     private static final String PREFS = "pypocket_workspace_v2";
     private static final int IMPORT_REQUEST = 41;
     private static final int EXPORT_REQUEST = 42;
@@ -87,7 +93,8 @@ public class MainActivity extends Activity {
     private int editRevision = 0;
     private LinearLayout root, tabs, gutter;
     private EditText editor;
-    private TextView lineNumbers, fileTitle, errorBar, consoleText, consoleState, variableChip, pythonVersionLabel, runCurrent, runAll;
+    private TextView lineNumbers, fileTitle, errorBar, consoleText, consoleState, runCurrent, runAll;
+    private Chip variableChip, pythonVersionLabel;
     private ScrollView consoleScroll;
     private View editorCard;
     private final Runnable persistRunnable = this::persistWorkspace;
@@ -105,6 +112,9 @@ public class MainActivity extends Activity {
         renderTabs();
         renderLines();
         setContentView(root);
+        root.setAlpha(0f);
+        root.setTranslationY(dp(10));
+        root.animate().alpha(1f).translationY(0).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         setStatus("Подготавливаем Python 3.12…", MUTED);
         pythonQueue.execute(() -> {
             try {
@@ -130,11 +140,10 @@ public class MainActivity extends Activity {
     private void buildInterface() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(17), dp(10), dp(17), dp(10));
-        GradientDrawable backdrop = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.rgb(15, 19, 35), BG, BG});
-        root.setBackground(backdrop);
-        final int horizontalInset = dp(17);
-        final int verticalInset = dp(10);
+        root.setPadding(dp(16), dp(8), dp(16), dp(8));
+        root.setBackgroundColor(BG);
+        final int horizontalInset = dp(16);
+        final int verticalInset = dp(8);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             int topInset;
             int bottomInset;
@@ -154,21 +163,26 @@ public class MainActivity extends Activity {
         appBar.setGravity(Gravity.CENTER_VERTICAL);
         appBar.setPadding(0, dp(3), 0, dp(8));
         ImageButton logo = iconButton(R.drawable.ic_pypocket_logo, 44);
-        logo.setBackground(background(PURPLE, 16, PURPLE));
-        appBar.addView(logo, lp(44, 44));
+        logo.setBackground(background(SURFACE_2, 12, BORDER));
+        appBar.addView(logo, lp(40, 40));
         LinearLayout brand = column();
         brand.setPadding(dp(11), 0, 0, 0);
         TextView title = label("PyPocket", 20, TEXT, true);
         brand.addView(title);
-        TextView caption = label("PYTHON WORKSPACE", 9, MUTED, true);
+        TextView caption = label("Среда Python", 9, MUTED, true);
         caption.setLetterSpacing(.12f);
         brand.addView(caption);
         appBar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        variableChip = label("●  ПЕРЕМЕННЫЕ: ВКЛ", 10, MINT, true);
-        variableChip.setPadding(dp(10), dp(9), dp(10), dp(9));
-        variableChip.setBackground(background(Color.rgb(18, 48, 53), 20, Color.rgb(35, 86, 88)));
-        variableChip.setText(keepVariables ? "●  ПЕРЕМЕННЫЕ: ВКЛ" : "○  ПЕРЕМЕННЫЕ: ВЫКЛ");
+        variableChip = new Chip(this);
+        variableChip.setText(keepVariables ? "Общие переменные" : "Чистый запуск");
+        variableChip.setTextSize(11);
         variableChip.setTextColor(keepVariables ? MINT : MUTED);
+        variableChip.setChipBackgroundColor(ColorStateList.valueOf(SURFACE_2));
+        variableChip.setChipStrokeColor(ColorStateList.valueOf(BORDER));
+        variableChip.setChipStrokeWidth(dp(1));
+        variableChip.setChipCornerRadius(dp(8));
+        variableChip.setEnsureMinTouchTargetSize(false);
+        variableChip.setCheckable(false);
         variableChip.setOnClickListener(v -> toggleVariables());
         appBar.addView(variableChip);
         ImageButton more = iconButton(R.drawable.ic_more, 42);
@@ -182,9 +196,16 @@ public class MainActivity extends Activity {
         status.addView(statusDot);
         consoleState = label("  Python готовится…", 12, MUTED, false);
         status.addView(consoleState, new LinearLayout.LayoutParams(0, -2, 1));
-        pythonVersionLabel = label("Python 3.12", 10, PURPLE, true);
-        pythonVersionLabel.setPadding(dp(10), dp(5), dp(10), dp(5));
-        pythonVersionLabel.setBackground(background(Color.rgb(36, 31, 63), 18, Color.rgb(71, 59, 111)));
+        pythonVersionLabel = new Chip(this);
+        pythonVersionLabel.setText("Python 3.12");
+        pythonVersionLabel.setTextSize(10);
+        pythonVersionLabel.setTextColor(PURPLE);
+        pythonVersionLabel.setChipBackgroundColor(ColorStateList.valueOf(SURFACE_2));
+        pythonVersionLabel.setChipStrokeColor(ColorStateList.valueOf(BORDER));
+        pythonVersionLabel.setChipStrokeWidth(dp(1));
+        pythonVersionLabel.setChipCornerRadius(dp(8));
+        pythonVersionLabel.setEnsureMinTouchTargetSize(false);
+        pythonVersionLabel.setCheckable(false);
         status.addView(pythonVersionLabel);
         root.addView(status);
 
@@ -193,7 +214,7 @@ public class MainActivity extends Activity {
         fileRow.setPadding(dp(2), dp(12), 0, dp(7));
         fileTitle = label("script.py", 13, TEXT, true);
         fileRow.addView(fileTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView saveHint = label("АВТОСОХРАНЕНИЕ", 9, MUTED, true);
+        TextView saveHint = label("Сохраняется автоматически", 9, MUTED, true);
         fileRow.addView(saveHint);
         root.addView(fileRow);
 
@@ -204,10 +225,17 @@ public class MainActivity extends Activity {
         tabScroller.addView(tabs);
         root.addView(tabScroller, lp(-1, 45));
 
-        editorCard = new LinearLayout(this);
-        ((LinearLayout) editorCard).setOrientation(LinearLayout.VERTICAL);
-        editorCard.setBackground(background(SURFACE, 20, BORDER));
-        editorCard.setClipToOutline(true);
+        MaterialCardView editorCardView = new MaterialCardView(this);
+        editorCard = editorCardView;
+        editorCardView.setCardBackgroundColor(SURFACE);
+        editorCardView.setCardElevation(dp(1));
+        editorCardView.setRadius(dp(12));
+        editorCardView.setStrokeColor(BORDER);
+        editorCardView.setStrokeWidth(dp(1));
+        editorCardView.setUseCompatPadding(false);
+        LinearLayout editorContent = column();
+        editorContent.setClipToPadding(false);
+        editorCardView.addView(editorContent, new android.widget.FrameLayout.LayoutParams(-1, -1));
         LinearLayout editorToolbar = new LinearLayout(this);
         editorToolbar.setGravity(Gravity.CENTER_VERTICAL);
         editorToolbar.setPadding(dp(13), dp(8), dp(10), dp(8));
@@ -223,17 +251,17 @@ public class MainActivity extends Activity {
         menu.setGravity(Gravity.CENTER);
         menu.setOnClickListener(this::showMenu);
         editorToolbar.addView(menu, lp(40, 34));
-        ((LinearLayout) editorCard).addView(editorToolbar);
+        editorContent.addView(editorToolbar);
 
         LinearLayout codeRow = new LinearLayout(this);
         codeRow.setGravity(Gravity.TOP);
-        codeRow.setBackground(background(Color.rgb(14, 19, 33), 0, Color.rgb(14, 19, 33)));
+        codeRow.setBackground(background(Color.rgb(21, 23, 28), 0, Color.rgb(21, 23, 28)));
         gutter = new LinearLayout(this);
         gutter.setOrientation(LinearLayout.VERTICAL);
         gutter.setGravity(Gravity.TOP | Gravity.RIGHT);
         gutter.setPadding(dp(9), dp(11), dp(8), dp(10));
-        gutter.setBackgroundColor(Color.rgb(17, 23, 38));
-        lineNumbers = label("1", 13, Color.rgb(96, 111, 142), false);
+        gutter.setBackgroundColor(Color.rgb(25, 27, 32));
+        lineNumbers = label("1", 13, Color.rgb(143, 144, 153), false);
         lineNumbers.setTypeface(Typeface.MONOSPACE);
         lineNumbers.setGravity(Gravity.TOP | Gravity.RIGHT);
         gutter.addView(lineNumbers);
@@ -253,24 +281,24 @@ public class MainActivity extends Activity {
         editor.setHorizontallyScrolling(true);
         editor.setMinLines(8);
         codeRow.addView(editor, new LinearLayout.LayoutParams(0, -1, 1));
-        ((LinearLayout) editorCard).addView(codeRow, new LinearLayout.LayoutParams(-1, 0, 1));
+        editorContent.addView(codeRow, new LinearLayout.LayoutParams(-1, 0, 1));
         errorBar = label("✓  Синтаксис проверяется по мере ввода", 11, MUTED, false);
         errorBar.setPadding(dp(13), dp(8), dp(13), dp(10));
-        ((LinearLayout) editorCard).addView(errorBar);
+        editorContent.addView(errorBar);
         LinearLayout.LayoutParams editorCardParams = new LinearLayout.LayoutParams(-1, 0, 1.35f);
         editorCardParams.setMargins(0, dp(6), 0, dp(11));
         root.addView(editorCard, editorCardParams);
 
         LinearLayout consoleHeader = new LinearLayout(this);
         consoleHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView consoleTitle = label("ЖУРНАЛ  /  КОНСОЛЬ", 10, MUTED, true);
+        TextView consoleTitle = label("Консоль", 10, MUTED, true);
         consoleTitle.setLetterSpacing(.12f);
         consoleHeader.addView(consoleTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView copy = label("КОПИРОВАТЬ", 9, PURPLE, true);
+        TextView copy = label("Копировать", 9, PURPLE, true);
         copy.setPadding(dp(7), dp(7), dp(6), dp(7));
         copy.setOnClickListener(v -> copyConsole());
         consoleHeader.addView(copy);
-        TextView clear = label("ОЧИСТИТЬ", 9, MUTED, true);
+        TextView clear = label("Очистить", 9, MUTED, true);
         clear.setPadding(dp(8), dp(7), dp(4), dp(7));
         clear.setOnClickListener(v -> consoleText.setText("Запусти скрипт — вывод и ошибки появятся здесь."));
         consoleHeader.addView(clear);
@@ -278,27 +306,40 @@ public class MainActivity extends Activity {
 
         consoleScroll = new ScrollView(this);
         consoleScroll.setFillViewport(true);
-        consoleScroll.setBackground(background(SURFACE, 16, BORDER));
+        consoleScroll.setBackgroundColor(Color.TRANSPARENT);
         consoleText = label("Запусти скрипт — вывод и ошибки появятся здесь.", 12, MUTED, false);
         consoleText.setTypeface(Typeface.MONOSPACE);
         consoleText.setGravity(Gravity.TOP | Gravity.LEFT);
-        consoleText.setPadding(dp(13), dp(12), dp(13), dp(14));
+        consoleText.setPadding(dp(14), dp(13), dp(14), dp(14));
         consoleScroll.addView(consoleText);
+        MaterialCardView consoleCard = new MaterialCardView(this);
+        consoleCard.setCardBackgroundColor(SURFACE_2);
+        consoleCard.setCardElevation(0);
+        consoleCard.setRadius(dp(12));
+        consoleCard.setStrokeColor(BORDER);
+        consoleCard.setStrokeWidth(dp(1));
+        consoleCard.addView(consoleScroll, new android.widget.FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams consoleParams = new LinearLayout.LayoutParams(-1, 0, .8f);
         consoleParams.setMargins(0, dp(7), 0, dp(11));
-        root.addView(consoleScroll, consoleParams);
+        root.addView(consoleCard, consoleParams);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        runCurrent = actionButton("▶   Запустить", PURPLE, BG);
-        runAll = actionButton("⏵  Запустить всё", SURFACE_2, TEXT);
+        runCurrent = actionButton("Запустить", PURPLE, Color.rgb(56, 30, 114));
+        runAll = actionButton("Запустить всё", SURFACE_2, TEXT);
         LinearLayout.LayoutParams runParams = new LinearLayout.LayoutParams(0, dp(50), 1.08f);
         runParams.setMargins(0, 0, dp(8), 0);
         actions.addView(runCurrent, runParams);
         actions.addView(runAll, new LinearLayout.LayoutParams(0, dp(50), 1));
         root.addView(actions);
-        runCurrent.setOnClickListener(v -> runScripts(false));
-        runAll.setOnClickListener(v -> runScripts(true));
+        runCurrent.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            runScripts(false);
+        });
+        runAll.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            runScripts(true);
+        });
 
         editor.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -334,7 +375,7 @@ public class MainActivity extends Activity {
             tab.setGravity(Gravity.CENTER_VERTICAL);
             boolean selected = i == activeIndex;
             tab.setPadding(dp(12), 0, dp(8), 0);
-            tab.setBackground(background(selected ? SURFACE_2 : BG, 14, selected ? BORDER : BG));
+            tab.setBackground(background(selected ? SURFACE_2 : BG, 8, selected ? BORDER : BG));
             TextView name = label(script.name, 11, selected ? TEXT : MUTED, selected);
             tab.addView(name);
             TextView close = label("×", 16, selected ? PURPLE : MUTED, false);
@@ -343,14 +384,19 @@ public class MainActivity extends Activity {
             closeLp.setMargins(dp(5), 0, 0, 0);
             tab.addView(close, closeLp);
             close.setOnClickListener(v -> deleteScript(index));
-            tab.setOnClickListener(v -> selectScript(index));
+            tab.setOnClickListener(v -> {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+                v.animate().scaleX(.97f).scaleY(.97f).setDuration(70).withEndAction(() ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()).start();
+                selectScript(index);
+            });
             LinearLayout.LayoutParams tabLp = lp(-2, 36);
             tabLp.setMargins(0, 0, dp(7), 0);
             tabs.addView(tab, tabLp);
         }
         TextView plus = label("＋", 19, MINT, true);
         plus.setGravity(Gravity.CENTER);
-        plus.setBackground(background(Color.rgb(18, 48, 53), 13, Color.rgb(35, 86, 88)));
+        plus.setBackground(background(SURFACE_2, 8, BORDER));
         plus.setOnClickListener(v -> createScript());
         tabs.addView(plus, lp(38, 36));
     }
@@ -359,7 +405,10 @@ public class MainActivity extends Activity {
         if (index < 0 || index >= scripts.size() || index == activeIndex) return;
         saveEditorToModel();
         activeIndex = index;
+        editor.setAlpha(.72f);
+        editor.setTranslationY(dp(3));
         bindActiveScript();
+        editor.animate().alpha(1f).translationY(0).setDuration(190).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         renderTabs();
         validateActiveCode();
     }
@@ -383,7 +432,7 @@ public class MainActivity extends Activity {
             return;
         }
         Script doomed = scripts.get(index);
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
             .setTitle("Удалить «" + doomed.name + "»?")
             .setMessage("Скрипт будет удалён из локального проекта.")
             .setNegativeButton("Отмена", null)
@@ -457,7 +506,7 @@ public class MainActivity extends Activity {
         input.setText(scripts.get(activeIndex).name);
         input.setSelectAllOnFocus(true);
         input.setPadding(dp(16), dp(12), dp(16), dp(12));
-        new AlertDialog.Builder(this).setTitle("Имя скрипта")
+        new MaterialAlertDialogBuilder(this).setTitle("Имя скрипта")
             .setView(input).setNegativeButton("Отмена", null)
             .setPositiveButton("Готово", (d, w) -> {
                 String value = input.getText().toString().trim();
@@ -652,7 +701,8 @@ public class MainActivity extends Activity {
         if (errorBar == null) return;
         errorBar.setText("✕  " + file + " · строка " + Math.max(1, line) + " · " + friendlyError(message));
         errorBar.setTextColor(RED);
-        errorBar.setBackgroundColor(Color.rgb(54, 25, 40));
+        errorBar.setBackground(background(Color.rgb(58, 39, 40), 8, Color.rgb(91, 54, 56)));
+        errorBar.animate().alpha(.7f).setDuration(70).withEndAction(() -> errorBar.animate().alpha(1f).setDuration(150).start()).start();
         if (file.equals(scripts.get(activeIndex).name)) {
             int offset = lineStart(editor.getText().toString(), line);
             if (jumpToLine) {
@@ -697,9 +747,12 @@ public class MainActivity extends Activity {
 
     private void toggleVariables() {
         keepVariables = !keepVariables;
-        variableChip.setText(keepVariables ? "●  ПЕРЕМЕННЫЕ: ВКЛ" : "○  ПЕРЕМЕННЫЕ: ВЫКЛ");
+        variableChip.setText(keepVariables ? "Общие переменные" : "Чистый запуск");
         variableChip.setTextColor(keepVariables ? MINT : MUTED);
-        variableChip.setBackground(background(keepVariables ? Color.rgb(18, 48, 53) : SURFACE_2, 20, BORDER));
+        variableChip.setChipBackgroundColor(ColorStateList.valueOf(SURFACE_2));
+        variableChip.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+        variableChip.animate().scaleX(.96f).scaleY(.96f).setDuration(70).withEndAction(() ->
+            variableChip.animate().scaleX(1f).scaleY(1f).setDuration(160).start()).start();
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("keep_variables", keepVariables).apply();
         toast(keepVariables ? "Общие переменные включены" : "Скрипты будут запускаться в чистом окружении");
     }
@@ -723,7 +776,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        new AlertDialog.Builder(this).setTitle("PyPocket · Python для Android")
+        new MaterialAlertDialogBuilder(this).setTitle("PyPocket · Python для Android")
             .setMessage("Python 3.12 · requests\nНесколько скриптов · последовательный запуск\nАвтосохранение · подсветка синтаксиса · диагностика ошибок\n\nСкрипты работают локально на устройстве. Сеть доступна при наличии интернет-разрешения.")
             .setPositiveButton("Понятно", null).show();
     }
@@ -733,8 +786,8 @@ public class MainActivity extends Activity {
         runAll.setEnabled(enabled);
         runCurrent.setAlpha(enabled ? 1f : .55f);
         runAll.setAlpha(enabled ? 1f : .55f);
-        runCurrent.setText(enabled ? "▶   Запустить" : "◌   Выполняется…");
-        runAll.setText(enabled ? "⏵  Запустить всё" : "Выполняется очередь…");
+        runCurrent.setText(enabled ? "Запустить" : "Выполняется…");
+        runAll.setText(enabled ? "Запустить всё" : "Выполняется очередь…");
     }
 
     private void setStatus(String text, int color) { consoleState.setText("  " + text); consoleState.setTextColor(color); }
@@ -753,7 +806,7 @@ public class MainActivity extends Activity {
     private void loadWorkspace() {
         keepVariables = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("keep_variables", true);
         if (variableChip != null) {
-            variableChip.setText(keepVariables ? "●  ПЕРЕМЕННЫЕ: ВКЛ" : "○  ПЕРЕМЕННЫЕ: ВЫКЛ");
+            variableChip.setText(keepVariables ? "Общие переменные" : "Чистый запуск");
             variableChip.setTextColor(keepVariables ? MINT : MUTED);
         }
         String json = getSharedPreferences(PREFS, MODE_PRIVATE).getString("scripts", null);
@@ -806,17 +859,31 @@ public class MainActivity extends Activity {
     private ImageButton iconButton(int icon, int size) {
         ImageButton button = new ImageButton(this);
         button.setImageResource(icon); button.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-        button.setBackground(background(SURFACE, 16, BORDER));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.argb(35, 208, 188, 255)), background(SURFACE_2, 10, BORDER), null));
         button.setPadding(dp(10), dp(10), dp(10), dp(10));
         return button;
     }
     private TextView actionButton(String text, int color, int textColor) {
-        TextView button = label(text, 13, textColor, true);
+        MaterialButton button = new MaterialButton(this);
+        button.setText(text);
+        button.setTextSize(14);
+        button.setTextColor(textColor);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setAllCaps(false);
         button.setGravity(Gravity.CENTER);
-        button.setCompoundDrawablesWithIntrinsicBounds(text.startsWith("▶") ? R.drawable.ic_run : R.drawable.ic_sequence, 0, 0, 0);
-        button.setCompoundDrawablePadding(dp(8));
-        button.setBackground(background(color, 16, color == SURFACE_2 ? BORDER : color));
-        button.setClickable(true); button.setFocusable(true);
+        button.setIconResource(text.contains("всё") ? R.drawable.ic_sequence : R.drawable.ic_run);
+        button.setIconTint(ColorStateList.valueOf(textColor));
+        button.setIconPadding(dp(8));
+        button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        button.setBackgroundTintList(ColorStateList.valueOf(color));
+        button.setStrokeColor(ColorStateList.valueOf(color == SURFACE_2 ? BORDER : color));
+        button.setStrokeWidth(dp(1));
+        button.setCornerRadius(dp(12));
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+        button.setMinHeight(dp(50));
+        button.setRippleColor(ColorStateList.valueOf(Color.argb(38, 255, 255, 255)));
+        button.setElevation(dp(1));
         return button;
     }
     private String friendlyError(String message) {
