@@ -42,6 +42,9 @@ public final class MainActivity extends Activity {
     private static final int MAX_CLIP_SECONDS = 60;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService previewWorker = Executors.newSingleThreadExecutor();
+    private Bitmap cachedPreviewFrame;
+    private Uri cachedPreviewUri;
+    private long cachedPreviewTimeMs = -1;
     private final Handler previewHandler = new Handler(Looper.getMainLooper());
     private volatile int previewRequestId;
     private final java.util.concurrent.atomic.AtomicBoolean previewTaskRunning = new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -162,6 +165,11 @@ public final class MainActivity extends Activity {
                     refreshPreview();
                     return true;
                 case android.view.MotionEvent.ACTION_POINTER_UP:
+                    int lifted = event.getActionIndex();
+                    int remaining = lifted == 0 ? 1 : 0;
+                    if (event.getPointerCount() > 1) {
+                        lastTouchX = event.getX(remaining); lastTouchY = event.getY(remaining);
+                    }
                     lastPinchDistance = 0; return true;
                 case android.view.MotionEvent.ACTION_UP:
                 case android.view.MotionEvent.ACTION_CANCEL:
@@ -403,15 +411,8 @@ public final class MainActivity extends Activity {
             retriever.setDataSource(this, selectedVideo);
             String raw = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
             durationMs = raw == null ? 0 : Long.parseLong(raw);
-            Bitmap thumb = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
             retriever.release();
-            if (thumb != null) {
-                Bitmap composed = CircleComposer.createPreview(this, thumb, outputSize, 0);
-                preview.setImageBitmap(composed);
-                thumb.recycle();
-                View placeholder = (View) ((FrameLayout) preview.getParent()).getTag();
-                if (placeholder != null) placeholder.setVisibility(View.GONE);
-            }
+            CircleComposer.resetPreviewTemporal();
             String name = "Выбранное видео";
             try (android.database.Cursor cursor = getContentResolver().query(selectedVideo, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
                 if (cursor != null && cursor.moveToFirst()) {
@@ -493,21 +494,27 @@ public final class MainActivity extends Activity {
                 final int size = outputSize;
                 final float zoom = cropZoom, panX = cropPanX, panY = cropPanY;
                 final boolean flip = mirror, drawWatermark = watermark;
-                Bitmap source = null;
                 Bitmap result = null;
                 try {
-                    if (sourceUri == null) return;
-                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-                    retriever.setDataSource(this, sourceUri);
-                    try { source = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST); }
-                    finally { retriever.release(); }
-                    if (source != null) {
-                        result = CircleComposer.createPreview(this, source, size, frame, zoom, panX, panY, flip, drawWatermark);
-                        source.recycle(); source = null;
+                    if (sourceUri == null) {
+                        previewTaskRunning.set(false);
+                        return;
                     }
-                } catch (Exception ignored) {
-                    if (source != null && !source.isRecycled()) source.recycle();
-                }
+                    if (cachedPreviewFrame == null || !sourceUri.equals(cachedPreviewUri) || timeMs != cachedPreviewTimeMs) {
+                        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                        Bitmap decoded;
+                        retriever.setDataSource(this, sourceUri);
+                        try { decoded = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST); }
+                        finally { retriever.release(); }
+                        if (cachedPreviewFrame != null && !cachedPreviewFrame.isRecycled()) cachedPreviewFrame.recycle();
+                        cachedPreviewFrame = decoded;
+                        cachedPreviewUri = sourceUri;
+                        cachedPreviewTimeMs = timeMs;
+                    }
+                    if (cachedPreviewFrame != null) {
+                        result = CircleComposer.createPreview(this, cachedPreviewFrame, size, frame, zoom, panX, panY, flip, drawWatermark);
+                    }
+                } catch (Exception ignored) { }
                 if (result != null) {
                     final Bitmap rendered = result;
                     runOnUiThread(() -> {
@@ -658,8 +665,16 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         previewHandler.removeCallbacks(previewTicker);
+        previewRequestId++;
         worker.shutdownNow();
-        previewWorker.shutdownNow();
+        try {
+            previewWorker.execute(() -> {
+                if (cachedPreviewFrame != null && !cachedPreviewFrame.isRecycled()) cachedPreviewFrame.recycle();
+                cachedPreviewFrame = null;
+                cachedPreviewUri = null;
+            });
+            previewWorker.shutdown();
+        } catch (Exception ignored) { previewWorker.shutdownNow(); }
         super.onDestroy();
     }
 }

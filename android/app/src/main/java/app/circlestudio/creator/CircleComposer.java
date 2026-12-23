@@ -49,6 +49,7 @@ final class CircleComposer {
     private static final int FPS = 30;
     private static final long CODEC_TIMEOUT_US = 10_000;
     private static final Paint FILTER = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private static Overlay cachedPreviewOverlay;
 
     private CircleComposer() {}
 
@@ -56,11 +57,14 @@ final class CircleComposer {
         return createPreview(context, source, size, frame, 1f, 0f, 0f, false, true);
     }
 
-    static Bitmap createPreview(Context context, Bitmap source, int size, int frame,
+    static synchronized Bitmap createPreview(Context context, Bitmap source, int size, int frame,
                                 float zoom, float panX, float panY, boolean mirror, boolean watermark) throws Exception {
-        Overlay overlay = Overlay.load(context, size);
-        try { return renderFrame(source, size, frame, overlay, zoom, panX, panY, mirror, watermark); }
-        finally { overlay.recycle(); }
+        if (cachedPreviewOverlay == null) cachedPreviewOverlay = Overlay.load(context, size);
+        return renderFrame(source, size, frame, cachedPreviewOverlay, zoom, panX, panY, mirror, watermark);
+    }
+
+    static synchronized void resetPreviewTemporal() {
+        if (cachedPreviewOverlay != null) cachedPreviewOverlay.resetTemporal();
     }
 
     static void compose(Context context, Uri input, File output, int size, long startMs,
@@ -431,6 +435,7 @@ final class CircleComposer {
         private int[] previousBackground;
         private long lastFrameNs;
         Overlay(Bitmap wordmark,LottieDrawable plane){this.wordmark=wordmark;this.plane=plane;}
+        void resetTemporal() { previousBackground = null; lastFrameNs = 0; }
         void temporalSmooth(Bitmap current, int frame) {
             int w=current.getWidth(),h=current.getHeight();
             int[] pixels=new int[w*h]; current.getPixels(pixels,0,w,0,0,w,h);
