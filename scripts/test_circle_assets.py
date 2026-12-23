@@ -46,3 +46,5 @@ if __name__ == "__main__":
 # CI workflow changes are validated on every Circle Studio build.
 
 # The reference downloader workflow also gets exercised alongside asset tests.
+
+# Keep source import covered by this workflow.

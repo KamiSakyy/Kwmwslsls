@@ -68,13 +68,15 @@ jobs:
           if not (destination / 'src/App.tsx').is_file():
               raise SystemExit('Reference bundle does not contain src/App.tsx')
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add reference-source/src/App.tsx reference-source/package.json reference-source/index.html
-          git commit -m "Import user-provided app source for static feature review [skip ci]"
-          git fetch origin "$BRANCH_NAME"
-          git rebase "origin/$BRANCH_NAME"
-          git push origin "HEAD:$BRANCH_NAME"
+          export GH_TOKEN="${{ github.token }}"
+          export GH_REPO="${{ github.repository }}"
+          for file in reference-source/src/App.tsx reference-source/package.json reference-source/index.html; do
+            encoded=$(base64 -w 0 "$file")
+            gh api "repos/$GH_REPO/contents/$file" --method PUT \
+              --field message='Import user-provided app source for static feature review [skip ci]' \
+              --field content="$encoded" \
+              --field branch="$BRANCH_NAME" >/dev/null
+          done
       - name: Upload downloaded reference for inspection
         uses: actions/upload-artifact@v4
         with:
@@ -82,6 +84,7 @@ jobs:
           path: |
             reference-download.bin
             reference-report.txt
+            reference-source/
           if-no-files-found: error
           retention-days: 30
 
