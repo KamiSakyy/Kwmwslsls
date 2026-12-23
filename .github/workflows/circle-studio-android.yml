@@ -51,7 +51,23 @@ jobs:
 
       - name: Build minified, signed Android APK
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain :app:assembleRelease > ../circle-gradle.log 2>&1
+          result=$?
+          cat ../circle-gradle.log
+          if (( result != 0 )); then
+            grep -Ei 'FAILURE:|What went wrong|Caused by:|Exception|error:|cannot find|not a valid|Could not|was not found|No matching|failed|resource .*not found|AAPT:' ../circle-gradle.log | tail -n 15 > ../circle-gradle-errors.txt || true
+            if [[ ! -s ../circle-gradle-errors.txt ]]; then tail -n 15 ../circle-gradle.log > ../circle-gradle-errors.txt; fi
+            while IFS= read -r line; do
+              safe="${line//'%'/'%25'}"
+              safe="${safe//$'\\r'/'%0D'}"
+              safe="${safe//$'\\n'/'%0A'}"
+              echo "::error title=Gradle compilation diagnostic::$safe"
+            done < ../circle-gradle-errors.txt
+          fi
+          exit "$result"
 
       - name: Verify APK signature, launcher and five-megabyte limit
         env:
